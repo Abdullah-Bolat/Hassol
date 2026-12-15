@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Inbox, Send, Users, CloudUpload, Settings, CircleHelp, FilePlus2 } from "lucide-react";
+import { LayoutDashboard, Inbox, Send, Users, CloudUpload, Settings, CircleHelp, FilePlus2, LogOut } from "lucide-react";
+import { logout } from "@/lib/auth/actions";
+import type { SessionUser } from "@/lib/auth/session-user";
 
 const links = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -13,7 +15,7 @@ const links = [
   { href: "/settings", label: "Instellingen", icon: Settings }
 ];
 
-export function Sidebar() {
+export function Sidebar({ user }: { user: SessionUser }) {
   const pathname = usePathname();
 
   return (
@@ -35,7 +37,10 @@ export function Sidebar() {
         <div className="sidebar-bottom">
           <Link href="/invoices/new" className="new-invoice"><FilePlus2 size={18}/> Nieuwe factuur</Link>
           <div className="help-link"><CircleHelp size={17}/> Help & ondersteuning</div>
-          <div className="company-chip"><span className="avatar">O</span><span><b>Onderneming Demo</b><small>Starter account</small></span></div>
+          <form action={logout}>
+            <button className="logout-button" type="submit"><LogOut size={17}/> Afmelden</button>
+          </form>
+          <div className="company-chip"><span className="avatar">{user.initial}</span><span><b>{user.fullName}</b><small>{user.email}</small></span></div>
         </div>
       </aside>
       <nav className="mobile-nav">
