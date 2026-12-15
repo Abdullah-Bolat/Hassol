@@ -5,21 +5,29 @@ import { sessionUserFromAuth } from "./session-user";
 
 describe("authRedirectTarget", () => {
   it("sends guests away from private routes", () => {
-    assert.equal(authRedirectTarget("/dashboard", false), "/login");
-    assert.equal(authRedirectTarget("/invoices/new", false), "/login");
-    assert.equal(authRedirectTarget("/", false), "/login");
+    assert.equal(authRedirectTarget("/dashboard", "anonymous"), "/login");
+    assert.equal(authRedirectTarget("/onboarding", "anonymous"), "/login");
+    assert.equal(authRedirectTarget("/invoices/new", "anonymous"), "/login");
+    assert.equal(authRedirectTarget("/", "anonymous"), "/login");
   });
 
   it("leaves public auth routes open for guests", () => {
-    assert.equal(authRedirectTarget("/login", false), null);
-    assert.equal(authRedirectTarget("/register/", false), null);
-    assert.equal(authRedirectTarget("/auth/callback", false), null);
+    assert.equal(authRedirectTarget("/login", "anonymous"), null);
+    assert.equal(authRedirectTarget("/register/", "anonymous"), null);
+    assert.equal(authRedirectTarget("/auth/callback", "anonymous"), null);
   });
 
-  it("sends signed-in users away from login and registration", () => {
-    assert.equal(authRedirectTarget("/login", true), "/dashboard");
-    assert.equal(authRedirectTarget("/register", true), "/dashboard");
-    assert.equal(authRedirectTarget("/dashboard", true), null);
+  it("sends a user without a company to onboarding and keeps them there", () => {
+    assert.equal(authRedirectTarget("/dashboard", "needs_company"), "/onboarding");
+    assert.equal(authRedirectTarget("/login", "needs_company"), "/onboarding");
+    assert.equal(authRedirectTarget("/onboarding", "needs_company"), null);
+  });
+
+  it("sends a user with a company to the dashboard and blocks onboarding", () => {
+    assert.equal(authRedirectTarget("/login", "has_company"), "/dashboard");
+    assert.equal(authRedirectTarget("/register", "has_company"), "/dashboard");
+    assert.equal(authRedirectTarget("/onboarding", "has_company"), "/dashboard");
+    assert.equal(authRedirectTarget("/dashboard", "has_company"), null);
   });
 });
 

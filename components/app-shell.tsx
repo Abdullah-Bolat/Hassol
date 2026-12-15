@@ -2,13 +2,13 @@ import { Sidebar } from "@/components/sidebar";
 import { logout } from "@/lib/auth/actions";
 import type { SessionUser } from "@/lib/auth/session-user";
 
-export function AppShell({ children, user }: { children: React.ReactNode; user: SessionUser }) {
+export function AppShell({ children, user, companyName }: { children: React.ReactNode; user: SessionUser; companyName: string }) {
   return (
     <div className="app-shell">
-      <Sidebar user={user} />
+      <Sidebar user={user} companyName={companyName} />
       <main className="main-content">
         <div className="topbar">
-          <div className="breadcrumb">Project Invoice <span>/</span> Werkruimte</div>
+          <div className="breadcrumb">Project Invoice <span>/</span> {companyName}</div>
           <div className="topbar-right">
             <span className="connection-dot live" />
             <span className="topbar-user">{user.email}</span>

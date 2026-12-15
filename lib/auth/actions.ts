@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { pathForMembership, findCompanyMembership } from "@/lib/company/membership";
 import { createClient } from "@/lib/supabase/server";
 import {
   fieldErrorsFromZod,
@@ -38,7 +39,13 @@ export async function login(_state: AuthFormState, formData: FormData): Promise<
     return { formError: mapAuthError(error) };
   }
 
-  redirect("/dashboard");
+  return redirectAfterAuth();
+}
+
+async function redirectAfterAuth(): Promise<never> {
+  const supabase = await createClient();
+  const membership = await findCompanyMembership(supabase);
+  redirect(pathForMembership(membership.status));
 }
 
 export async function register(_state: AuthFormState, formData: FormData): Promise<AuthFormState> {
@@ -76,7 +83,7 @@ export async function register(_state: AuthFormState, formData: FormData): Promi
     redirect("/login?notice=bevestig-email");
   }
 
-  redirect("/dashboard");
+  return redirectAfterAuth();
 }
 
 export async function logout() {

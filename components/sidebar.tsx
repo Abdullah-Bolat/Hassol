@@ -15,7 +15,7 @@ const links = [
   { href: "/settings", label: "Instellingen", icon: Settings }
 ];
 
-export function Sidebar({ user }: { user: SessionUser }) {
+export function Sidebar({ user, companyName }: { user: SessionUser; companyName: string }) {
   const pathname = usePathname();
 
   return (
@@ -40,7 +40,7 @@ export function Sidebar({ user }: { user: SessionUser }) {
           <form action={logout}>
             <button className="logout-button" type="submit"><LogOut size={17}/> Afmelden</button>
           </form>
-          <div className="company-chip"><span className="avatar">{user.initial}</span><span><b>{user.fullName}</b><small>{user.email}</small></span></div>
+          <div className="company-chip"><span className="avatar">{companyName.charAt(0).toLocaleUpperCase("nl-BE")}</span><span><b>{companyName}</b><small>{user.fullName}</small></span></div>
         </div>
       </aside>
       <nav className="mobile-nav">
