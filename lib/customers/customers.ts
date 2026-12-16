@@ -245,3 +245,7 @@ export function customerPageNumber(raw: string | undefined): number {
   if (!Number.isInteger(page) || page < 1) return 1;
   return page;
 }
+
+export function customerListView(raw: string | undefined): "active" | "archived" {
+  return raw === "gearchiveerd" ? "archived" : "active";
+}

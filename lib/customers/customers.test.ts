@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { customerPageNumber, customerSearchFilter, mapCustomerError, parseCustomer, type CustomerFormValues } from "@/lib/customers/customers";
+import { customerListView, customerPageNumber, customerSearchFilter, mapCustomerError, parseCustomer, type CustomerFormValues } from "@/lib/customers/customers";
 
 function values(overrides: Partial<CustomerFormValues> = {}): CustomerFormValues {
   return {
@@ -76,6 +76,9 @@ test("search filter escapes reserved characters and page numbers stay positive",
   assert.equal(customerPageNumber("2"), 2);
   assert.equal(customerPageNumber("0"), 1);
   assert.equal(customerPageNumber("nope"), 1);
+  assert.equal(customerListView(undefined), "active");
+  assert.equal(customerListView("actief"), "active");
+  assert.equal(customerListView("gearchiveerd"), "archived");
 });
 
 test("database errors do not claim the customer was saved", () => {
