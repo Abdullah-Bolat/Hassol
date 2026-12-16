@@ -1,29 +1,24 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { findCompanyMembership } from "@/lib/company/membership";
 import { canEditSensitiveCompanySettings, companyLogoPath, logoExtension, logoMaxBytes, mapCompanySettingsError, parseCompanySettings, readCompanySettings, type CompanySettingsInput, type CompanySettingsState } from "@/lib/company/settings";
+import { loadCompanySession } from "@/lib/company/session";
 import { enterpriseNumberFromVat } from "@/lib/company/vat";
-import { createClient } from "@/lib/supabase/server";
 
 async function sessionCompany() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const membership = await findCompanyMembership(supabase);
-  if (membership.status !== "found") redirect("/onboarding");
+  const session = await loadCompanySession();
+  if (session.status === "unauthenticated") redirect("/login");
+  if (session.status !== "ready") redirect("/onboarding");
 
-  const { data, error } = await supabase
+  const { data, error } = await session.supabase
     .from("company_members")
     .select("role")
-    .eq("company_id", membership.companyId)
-    .eq("user_id", user.id)
+    .eq("company_id", session.companyId)
+    .eq("user_id", session.user.id)
     .maybeSingle();
   if (error || !data) redirect("/onboarding");
 
-  return { supabase, companyId: membership.companyId, role: data.role };
+  return { supabase: session.supabase, companyId: session.companyId, role: data.role };
 }
 
 export async function updateCompanySettings(_state: CompanySettingsState, formData: FormData): Promise<CompanySettingsState> {

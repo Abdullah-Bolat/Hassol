@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { updateCompanySettings } from "@/lib/company/settings-actions";
-import { paymentTerms, previewInvoiceNumber, vatRates, type CompanySettingsState, type CompanySettingsValues } from "@/lib/company/settings";
+import { invoicePrefixLetters, paymentTerms, previewInvoiceNumber, vatRates, type CompanySettingsState, type CompanySettingsValues } from "@/lib/company/settings";
 
 const initialState: CompanySettingsState = {};
 
@@ -13,7 +13,7 @@ export function CompanySettingsForm({ values, canEditSensitive }: { values: Comp
   const [includeYear, setIncludeYear] = useState(current.includeYear);
   const [nextNumber, setNextNumber] = useState(current.nextNumber);
   const previewNumber = Number(nextNumber);
-  const preview = Number.isInteger(previewNumber) && previewNumber > 0 ? previewInvoiceNumber(prefix.toUpperCase().replace(/[^A-Z0-9]/g, "") || "F", includeYear, previewNumber) : "";
+  const preview = Number.isInteger(previewNumber) && previewNumber > 0 ? previewInvoiceNumber(invoicePrefixLetters(prefix) || "F", includeYear, previewNumber) : "";
 
   return (
     <form key={state.revision ?? "settings"} action={formAction} className="customer-form" noValidate>
