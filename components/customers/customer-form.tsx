@@ -7,7 +7,7 @@ import { customerCountries, type CustomerFormState, type CustomerFormValues, typ
 
 const initialState: CustomerFormState = {};
 
-export function CustomerForm({ mode, customer }: { mode: "create" | "edit"; customer?: CustomerFormValues & { id: string } }) {
+export function CustomerForm({ mode, customer }: { mode: "create" | "edit"; customer?: CustomerFormValues & { id: string; archived?: boolean } }) {
   const action = mode === "create" ? createCustomer : updateCustomer;
   const [state, formAction, pending] = useActionState(action, initialState);
   const values = state.values ?? customer;
@@ -21,29 +21,26 @@ export function CustomerForm({ mode, customer }: { mode: "create" | "edit"; cust
           {state.formError}
         </p>
       )}
-      <fieldset className="kind-choice">
-        <legend>Type klant</legend>
-        <label>
-          <input
-            type="radio"
-            name="customerKind"
-            value="business"
-            checked={kind === "business"}
-            onChange={() => setKind("business")}
-          />
-          Zakelijk
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="customerKind"
-            value="private"
-            checked={kind === "private"}
-            onChange={() => setKind("private")}
-          />
-          Particulier
-        </label>
-      </fieldset>
+      {mode === "edit" ? (
+        <fieldset className="kind-choice">
+          <legend>Type klant</legend>
+          <input type="hidden" name="customerKind" value={customer?.customerKind ?? kind} />
+          <p>{customer?.customerKind === "private" ? "Particulier" : "Zakelijk"}</p>
+          <span className="muted">Het klanttype blijft behouden.</span>
+        </fieldset>
+      ) : (
+        <fieldset className="kind-choice">
+          <legend>Type klant</legend>
+          <label>
+            <input type="radio" name="customerKind" value="business" checked={kind === "business"} onChange={() => setKind("business")} />
+            Zakelijk
+          </label>
+          <label>
+            <input type="radio" name="customerKind" value="private" checked={kind === "private"} onChange={() => setKind("private")} />
+            Particulier
+          </label>
+        </fieldset>
+      )}
       <div className="form-grid">
         {kind === "business" ? (
           <label>
@@ -119,7 +116,7 @@ export function CustomerForm({ mode, customer }: { mode: "create" | "edit"; cust
         </label>
       </div>
       <div className="form-actions">
-        <Link href="/customers" className="secondary-button">
+        <Link href={customer && "archived" in customer && customer.archived ? "/customers?status=gearchiveerd" : "/customers"} className="secondary-button">
           Annuleren
         </Link>
         <button className="primary-button" type="submit" disabled={pending}>

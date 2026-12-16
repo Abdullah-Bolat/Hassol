@@ -58,12 +58,23 @@ export async function updateCustomer(_state: CustomerFormState, formData: FormDa
 
   const supabase = await createClient();
   const companyId = await companyIdForSession();
+  const { data: existing, error: existingError } = await supabase
+    .from("customers")
+    .select("customer_kind")
+    .eq("id", customerId)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (existingError || !existing) return { formError: "Deze klant is niet gevonden.", values, revision: Date.now() };
+  if (existing.customer_kind !== parsed.customer.customerKind) {
+    return { formError: "Het klanttype kan niet worden gewijzigd.", values, revision: Date.now() };
+  }
+
   const { data, error } = await supabase
     .from("customers")
     .update(customerRow(companyId, parsed.customer))
     .eq("id", customerId)
     .eq("company_id", companyId)
-    .is("archived_at", null)
+    .eq("customer_kind", existing.customer_kind)
     .select("id");
 
   if (error) return { formError: mapCustomerError(error), values, revision: Date.now() };
@@ -87,4 +98,22 @@ export async function archiveCustomer(formData: FormData) {
 
   if (error || !data?.length) redirect("/customers?error=niet-gevonden");
   redirect("/customers?notice=gearchiveerd");
+}
+
+export async function restoreCustomer(formData: FormData) {
+  const customerId = String(formData.get("customerId") ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(customerId)) redirect("/customers?status=gearchiveerd&error=niet-gevonden");
+
+  const supabase = await createClient();
+  const companyId = await companyIdForSession();
+  const { data, error } = await supabase
+    .from("customers")
+    .update({ archived_at: null, updated_at: new Date().toISOString() })
+    .eq("id", customerId)
+    .eq("company_id", companyId)
+    .not("archived_at", "is", null)
+    .select("id");
+
+  if (error || !data?.length) redirect("/customers?status=gearchiveerd&error=niet-gevonden");
+  redirect("/customers?notice=hersteld");
 }
