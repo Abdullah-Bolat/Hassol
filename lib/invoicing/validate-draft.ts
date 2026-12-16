@@ -1,10 +1,6 @@
 import { z } from "zod";
-import {
-  BELGIAN_VAT_RATES,
-  calculateInvoiceTotals,
-  type BelgianVatRate,
-  type InvoiceTotals,
-} from "./calculate-invoice";
+import { BELGIAN_VAT_RATES, type BelgianVatRate } from "./calculate-invoice";
+import { decimalFractionLength } from "./money";
 
 const isoDate = z
   .string()
@@ -15,26 +11,18 @@ const isoDate = z
     return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
   }, "Gebruik een geldige datum.");
 
-function decimalPlaces(value: number): number {
-  if (!Number.isFinite(value)) return 99;
-  const text = value.toString();
-  if (text.includes("e") || text.includes("E")) return 99;
-  const index = text.indexOf(".");
-  return index === -1 ? 0 : text.length - index - 1;
-}
-
 const lineSchema = z.object({
   description: z.string().trim().min(1, "Omschrijving is verplicht.").max(500, "Omschrijving mag maximaal 500 tekens zijn."),
   quantity: z
     .number("Aantal moet een getal zijn.")
     .positive("Aantal moet groter zijn dan 0.")
     .max(1_000_000, "Aantal is te groot.")
-    .refine((value) => decimalPlaces(value) <= 3, "Aantal mag maximaal 3 decimalen hebben."),
+    .refine((value) => decimalFractionLength(value) <= 3, "Aantal mag maximaal 3 decimalen hebben."),
   unitPrice: z
     .number("Prijs moet een getal zijn.")
     .nonnegative("Prijs mag niet negatief zijn.")
     .max(1_000_000, "Prijs is te groot.")
-    .refine((value) => decimalPlaces(value) <= 4, "Prijs mag maximaal 4 decimalen hebben."),
+    .refine((value) => decimalFractionLength(value) <= 4, "Prijs mag maximaal 4 decimalen hebben."),
   vatRate: z
     .number("Kies een btw-tarief.")
     .refine((value): value is BelgianVatRate => (BELGIAN_VAT_RATES as readonly number[]).includes(value), "Kies 0%, 6%, 12% of 21%."),
@@ -62,7 +50,7 @@ export type InvoiceDraftInput = z.input<typeof invoiceDraftSchema>;
 export type InvoiceDraft = z.output<typeof invoiceDraftSchema>;
 
 export type DraftValidation =
-  | { ok: true; draft: InvoiceDraft; totals: InvoiceTotals }
+  | { ok: true; draft: InvoiceDraft }
   | { ok: false; errors: Record<string, string> };
 
 export function validateInvoiceDraft(input: InvoiceDraftInput): DraftValidation {
@@ -76,14 +64,5 @@ export function validateInvoiceDraft(input: InvoiceDraftInput): DraftValidation 
     return { ok: false, errors };
   }
 
-  const totals = calculateInvoiceTotals(
-    parsed.data.lines.map((line) => ({
-      description: line.description,
-      quantity: line.quantity,
-      unitPrice: line.unitPrice,
-      vatRate: line.vatRate,
-    })),
-  );
-
-  return { ok: true, draft: parsed.data, totals };
+  return { ok: true, draft: parsed.data };
 }

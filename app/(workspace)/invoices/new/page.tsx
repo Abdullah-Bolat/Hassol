@@ -5,19 +5,14 @@ import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { Plus, Trash2, ArrowLeft, Info } from "lucide-react";
 import { formatEurFromCents } from "@/lib/format/be";
+import { calculateInvoiceTotals, type BelgianVatRate } from "@/lib/invoicing/calculate-invoice";
+import { parseDecimalInput } from "@/lib/invoicing/money";
 import { validateInvoiceDraft, type InvoiceDraftInput } from "@/lib/invoicing/validate-draft";
-import type { BelgianVatRate } from "@/lib/invoicing/calculate-invoice";
 
 type Line = { description: string; quantity: string; price: string; vat: BelgianVatRate };
 
 const customers = ["ABC Consulting", "Office Supplies BV", "Client Solutions"];
 const emptyLine = (): Line => ({ description: "", quantity: "1", price: "0", vat: 21 });
-
-function parseAmount(value: string): number {
-  const normalised = value.trim().replace(",", ".");
-  if (normalised === "") return Number.NaN;
-  return Number(normalised);
-}
 
 export default function NewInvoicePage() {
   const [customer, setCustomer] = useState("");
@@ -40,14 +35,14 @@ export default function NewInvoicePage() {
     dueDate,
     lines: lines.map((line) => ({
       description: line.description,
-      quantity: parseAmount(line.quantity),
-      unitPrice: parseAmount(line.price),
+      quantity: parseDecimalInput(line.quantity),
+      unitPrice: parseDecimalInput(line.price),
       vatRate: line.vat,
     })),
   });
 
   const checked = validateInvoiceDraft(draftInput());
-  const totals = checked.ok ? checked.totals : null;
+  const totals = checked.ok ? calculateInvoiceTotals(checked.draft.lines) : null;
 
   const checkDraft = () => {
     const result = validateInvoiceDraft(draftInput());
