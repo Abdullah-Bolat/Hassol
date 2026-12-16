@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canEditSensitiveCompanySettings, companyLogoPath, mapCompanySettingsError, parseCompanySettings, previewInvoiceNumber, type CompanySettingsValues } from "@/lib/company/settings";
+import { canEditSensitiveCompanySettings, companyLogoPath, invoicePrefixLetters, mapCompanySettingsError, parseCompanySettings, previewInvoiceNumber, type CompanySettingsValues } from "@/lib/company/settings";
 
 function values(overrides: Partial<CompanySettingsValues> = {}): CompanySettingsValues {
   return {
@@ -74,6 +74,11 @@ test("database errors do not claim the company was saved", () => {
   assert.match(mapCompanySettingsError({ message: "duplicate key", code: "23505" }), /al geregistreerd/);
   assert.match(mapCompanySettingsError({ message: "settings_editor_required", code: "42501" }), /bedrijfsidentiteit/);
   assert.doesNotMatch(mapCompanySettingsError({ message: "timeout" }), /opgeslagen|gelukt/i);
+});
+
+test("invoice prefix preview uses the same letters as validation", () => {
+  assert.equal(invoicePrefixLetters("f-2026"), "F2026");
+  assert.equal(previewInvoiceNumber(invoicePrefixLetters("f") || "F", true, 1, 2026), "F2026-0001");
 });
 
 test("only an owner or admin may change invoice settings and the logo", () => {

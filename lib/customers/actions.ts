@@ -1,9 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { findCompanyMembership } from "@/lib/company/membership";
+import { loadCompanySession } from "@/lib/company/session";
 import { mapCustomerError, parseCustomer, readCustomerForm, type CustomerFormState, type CustomerInput } from "@/lib/customers/customers";
-import { createClient } from "@/lib/supabase/server";
 
 function customerRow(companyId: string, customer: CustomerInput) {
   return {
@@ -24,15 +23,11 @@ function customerRow(companyId: string, customer: CustomerInput) {
   };
 }
 
-async function companyIdForSession(): Promise<string> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const membership = await findCompanyMembership(supabase);
-  if (membership.status !== "found") redirect("/onboarding");
-  return membership.companyId;
+async function companyForWrite() {
+  const session = await loadCompanySession();
+  if (session.status === "unauthenticated") redirect("/login");
+  if (session.status !== "ready") redirect("/onboarding");
+  return session;
 }
 
 export async function createCustomer(_state: CustomerFormState, formData: FormData): Promise<CustomerFormState> {
@@ -40,8 +35,7 @@ export async function createCustomer(_state: CustomerFormState, formData: FormDa
   const parsed = parseCustomer(values);
   if (!parsed.ok) return { fieldErrors: parsed.fieldErrors, values, revision: Date.now() };
 
-  const supabase = await createClient();
-  const companyId = await companyIdForSession();
+  const { supabase, companyId } = await companyForWrite();
   const { error } = await supabase.from("customers").insert(customerRow(companyId, parsed.customer));
   if (error) return { formError: mapCustomerError(error), values, revision: Date.now() };
   redirect("/customers?notice=opgeslagen");
@@ -56,8 +50,7 @@ export async function updateCustomer(_state: CustomerFormState, formData: FormDa
   }
   if (!parsed.ok) return { fieldErrors: parsed.fieldErrors, values, revision: Date.now() };
 
-  const supabase = await createClient();
-  const companyId = await companyIdForSession();
+  const { supabase, companyId } = await companyForWrite();
   const { data: existing, error: existingError } = await supabase
     .from("customers")
     .select("customer_kind")
@@ -86,8 +79,7 @@ export async function archiveCustomer(formData: FormData) {
   const customerId = String(formData.get("customerId") ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(customerId)) redirect("/customers?error=niet-gevonden");
 
-  const supabase = await createClient();
-  const companyId = await companyIdForSession();
+  const { supabase, companyId } = await companyForWrite();
   const { data, error } = await supabase
     .from("customers")
     .update({ archived_at: new Date().toISOString(), updated_at: new Date().toISOString() })
@@ -104,8 +96,7 @@ export async function restoreCustomer(formData: FormData) {
   const customerId = String(formData.get("customerId") ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(customerId)) redirect("/customers?status=gearchiveerd&error=niet-gevonden");
 
-  const supabase = await createClient();
-  const companyId = await companyIdForSession();
+  const { supabase, companyId } = await companyForWrite();
   const { data, error } = await supabase
     .from("customers")
     .update({ archived_at: null, updated_at: new Date().toISOString() })

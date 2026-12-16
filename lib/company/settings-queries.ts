@@ -1,6 +1,5 @@
-import { findCompanyMembership } from "@/lib/company/membership";
 import { canEditSensitiveCompanySettings, type CompanySettingsValues } from "@/lib/company/settings";
-import { createClient } from "@/lib/supabase/server";
+import { loadCompanySession } from "@/lib/company/session";
 
 const columns = "id, legal_name, vat_number, enterprise_number, address_line1, postal_code, city, country_code, email, phone, website, logo_path, default_payment_term_days, default_currency, default_vat_rate, invoice_number_prefix, invoice_number_include_year, invoice_next_number";
 
@@ -17,22 +16,18 @@ export type CompanySettingsLoad =
   | { status: "error" };
 
 export async function getCompanySettings(): Promise<CompanySettingsLoad> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const membership = await findCompanyMembership(supabase);
-  if (!user || membership.status !== "found") return { status: "error" };
+  const session = await loadCompanySession();
+  if (session.status !== "ready") return { status: "error" };
 
-  const { data: membershipRow, error: roleError } = await supabase
+  const { data: membershipRow, error: roleError } = await session.supabase
     .from("company_members")
     .select("role")
-    .eq("company_id", membership.companyId)
-    .eq("user_id", user.id)
+    .eq("company_id", session.companyId)
+    .eq("user_id", session.user.id)
     .maybeSingle();
   if (roleError || !membershipRow) return { status: "error" };
 
-  const { data, error } = await supabase.from("companies").select(columns).eq("id", membership.companyId).maybeSingle();
+  const { data, error } = await session.supabase.from("companies").select(columns).eq("id", session.companyId).maybeSingle();
   if (error) {
     const message = error.message.toLowerCase();
     if (message.includes("column") || message.includes("schema cache") || message.includes("could not find")) return { status: "migration" };
@@ -42,7 +37,7 @@ export async function getCompanySettings(): Promise<CompanySettingsLoad> {
 
   let logoUrl: string | null = null;
   if (data.logo_path) {
-    const signed = await supabase.storage.from("company-logos").createSignedUrl(data.logo_path, 120);
+    const signed = await session.supabase.storage.from("company-logos").createSignedUrl(data.logo_path, 120);
     logoUrl = signed.data?.signedUrl ?? null;
   }
 

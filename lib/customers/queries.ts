@@ -1,6 +1,5 @@
-import { findCompanyMembership } from "@/lib/company/membership";
+import { loadCompanySession } from "@/lib/company/session";
 import { CUSTOMER_PAGE_SIZE, customerListView, customerPageNumber, customerSearchFilter, type CustomerFormValues, type CustomerKind } from "@/lib/customers/customers";
-import { createClient } from "@/lib/supabase/server";
 
 export type CustomerListItem = {
   id: string;
@@ -19,9 +18,9 @@ export type CustomerListResult =
 const listColumns = "id, name, customer_kind, vat_number, city, email, archived_at";
 
 export async function listCustomers(search: string, pageParam: string | undefined, viewParam: string | undefined): Promise<CustomerListResult> {
-  const supabase = await createClient();
-  const membership = await findCompanyMembership(supabase);
-  if (membership.status !== "found") return { status: "error" };
+  const session = await loadCompanySession();
+  if (session.status !== "ready") return { status: "error" };
+  const { supabase, companyId } = session;
 
   const view = customerListView(viewParam);
   const page = customerPageNumber(pageParam);
@@ -30,7 +29,7 @@ export async function listCustomers(search: string, pageParam: string | undefine
   let query = supabase
     .from("customers")
     .select(listColumns, { count: "exact" })
-    .eq("company_id", membership.companyId)
+    .eq("company_id", companyId)
     .order("name", { ascending: true });
   query = view === "archived" ? query.not("archived_at", "is", null) : query.is("archived_at", null);
 
@@ -61,15 +60,15 @@ export type CustomerDetail = CustomerFormValues & { id: string; name: string; ar
 
 export async function getCustomer(id: string): Promise<CustomerDetail | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const supabase = await createClient();
-  const membership = await findCompanyMembership(supabase);
-  if (membership.status !== "found") return null;
+  const session = await loadCompanySession();
+  if (session.status !== "ready") return null;
+  const { supabase, companyId } = session;
 
   const { data, error } = await supabase
     .from("customers")
     .select("id, name, customer_kind, first_name, last_name, vat_number, enterprise_number, email, phone, address_line1, postal_code, city, country_code, archived_at")
     .eq("id", id)
-    .eq("company_id", membership.companyId)
+    .eq("company_id", companyId)
     .maybeSingle();
 
   if (error || !data) return null;

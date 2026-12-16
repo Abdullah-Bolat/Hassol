@@ -129,7 +129,7 @@ export function parseCompanySettings(input: CompanySettingsValues): { ok: true; 
   const vatRate = vatRates.find((rate) => String(rate) === value.vatRate);
   if (vatRate === undefined) fieldErrors.vatRate = "Kies 0, 6, 12 of 21 procent.";
 
-  const invoicePrefix = value.invoicePrefix.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const invoicePrefix = invoicePrefixLetters(value.invoicePrefix);
   if (!/^[A-Z0-9]{1,8}$/.test(invoicePrefix)) {
     fieldErrors.invoicePrefix = "Gebruik 1 tot 8 letters of cijfers, bijvoorbeeld F.";
   }
@@ -188,6 +188,10 @@ function normalizeWebsite(raw: string, fieldErrors: Record<string, string>): str
     fieldErrors.website = "Gebruik een geldig websiteadres.";
     return null;
   }
+}
+
+export function invoicePrefixLetters(value: string): string {
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
 export function previewInvoiceNumber(prefix: string, includeYear: boolean, nextNumber: number, year = new Date().getFullYear()): string {
