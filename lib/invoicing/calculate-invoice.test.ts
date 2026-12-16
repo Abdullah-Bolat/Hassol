@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { calculateInvoiceTotals } from "./calculate-invoice";
-import { roundHalfAwayFromZero } from "./money";
+import { parseDecimalInput, roundHalfAwayFromZero, toScaledInt } from "./money";
 import { validateInvoiceDraft } from "./validate-draft";
 
 const baseDraft = {
@@ -11,10 +11,29 @@ const baseDraft = {
   dueDate: "2026-12-24",
 };
 
+describe("parseDecimalInput", () => {
+  it("accepts a Belgian comma and rejects an empty value", () => {
+    assert.equal(parseDecimalInput(" 10,5 "), 10.5);
+    assert.equal(parseDecimalInput("850"), 850);
+    assert.equal(Number.isNaN(parseDecimalInput("")), true);
+    assert.equal(Number.isNaN(parseDecimalInput("abc")), true);
+  });
+});
+
+describe("toScaledInt", () => {
+  it("scales a decimal by shifting digits, including a value that float multiplication mis-rounds", () => {
+    assert.equal(toScaledInt(10.3333, 4), BigInt(103333));
+    assert.equal(toScaledInt(1.005, 3), BigInt(1005));
+    assert.equal(toScaledInt(1.005, 2), null);
+    assert.equal(toScaledInt(Number.NaN, 2), null);
+  });
+});
+
 describe("roundHalfAwayFromZero", () => {
-  it("rounds a half cent upward", () => {
+  it("rounds a half cent away from zero", () => {
     assert.equal(roundHalfAwayFromZero(BigInt(15), BigInt(10)), BigInt(2));
     assert.equal(roundHalfAwayFromZero(BigInt(14), BigInt(10)), BigInt(1));
+    assert.equal(roundHalfAwayFromZero(BigInt(-15), BigInt(10)), BigInt(-2));
   });
 });
 
@@ -63,19 +82,60 @@ describe("calculateInvoiceTotals", () => {
     assert.equal(totals.totalCents, 30);
   });
 
+  it("calculates a Belgian comma amount at zero VAT", () => {
+    const totals = calculateInvoiceTotals([
+      {
+        description: "Vrijgesteld",
+        quantity: parseDecimalInput("2,5"),
+        unitPrice: parseDecimalInput("10,5"),
+        vatRate: 0,
+      },
+    ]);
+    assert.equal(totals.lines[0]?.netCents, 2625);
+    assert.equal(totals.vatTotalCents, 0);
+    assert.equal(totals.totalCents, 2625);
+  });
+
+  it("rounds a half cent of line net and of VAT away from zero", () => {
+    const line = calculateInvoiceTotals([{ description: "Halve cent", quantity: 1, unitPrice: 0.005, vatRate: 0 }]);
+    assert.equal(line.lines[0]?.netCents, 1);
+
+    const vat = calculateInvoiceTotals([{ description: "Btw", quantity: 1, unitPrice: 0.5, vatRate: 21 }]);
+    assert.equal(vat.lines[0]?.netCents, 50);
+    assert.equal(vat.vatByRate[0]?.vatCents, 11);
+    assert.equal(vat.totalCents, 61);
+  });
+
+  it("adds 12% VAT on the rate total", () => {
+    const totals = calculateInvoiceTotals([
+      { description: "Renovatie", quantity: 1, unitPrice: 100, vatRate: 12 },
+      { description: "Vrijgesteld", quantity: 1, unitPrice: 5, vatRate: 0 },
+    ]);
+    assert.deepEqual(
+      totals.vatByRate.map((row) => [row.rate, row.taxableCents, row.vatCents]),
+      [
+        [0, 500, 0],
+        [12, 10000, 1200],
+      ],
+    );
+    assert.equal(totals.totalCents, 11700);
+  });
+
   it("rejects an empty invoice", () => {
     assert.throws(() => calculateInvoiceTotals([]), /factuurregel/);
   });
 });
 
 describe("validateInvoiceDraft", () => {
-  it("accepts a complete Belgian draft and returns totals", () => {
+  it("accepts a complete Belgian draft without calculating totals", () => {
     const result = validateInvoiceDraft({
       ...baseDraft,
       lines: [{ description: "Consultancy", quantity: 1, unitPrice: 850, vatRate: 21 }],
     });
     assert.equal(result.ok, true);
-    if (result.ok) assert.equal(result.totals.totalCents, 102850);
+    if (!result.ok) return;
+    assert.equal(result.draft.customerName, "ABC Consulting");
+    assert.equal(calculateInvoiceTotals(result.draft.lines).totalCents, 102850);
   });
 
   it("requires a customer and a description", () => {
@@ -108,8 +168,26 @@ describe("validateInvoiceDraft", () => {
     });
     assert.equal(result.ok, false);
     if (!result.ok) {
-      assert.match(result.errors["lines.0.quantity"] ?? "", /groter dan 0/);
+      assert.equal(result.errors["lines.0.quantity"], "Aantal moet groter zijn dan 0.");
       assert.match(result.errors["lines.0.vatRate"] ?? "", /21%/);
+    }
+  });
+
+  it("rejects an empty draft, too many decimals, a negative price and an invalid number", () => {
+    const empty = validateInvoiceDraft({ ...baseDraft, lines: [] });
+    assert.equal(empty.ok, false);
+    if (!empty.ok) assert.equal(empty.errors.lines, "Voeg minstens één factuurregel toe.");
+
+    const invalid = validateInvoiceDraft({
+      ...baseDraft,
+      invoiceNumber: "2026 0043",
+      lines: [{ description: "Consultancy", quantity: parseDecimalInput("1,1234"), unitPrice: parseDecimalInput("-1"), vatRate: 21 }],
+    });
+    assert.equal(invalid.ok, false);
+    if (!invalid.ok) {
+      assert.equal(invalid.errors.invoiceNumber, "Factuurnummer bevat ongeldige tekens.");
+      assert.equal(invalid.errors["lines.0.quantity"], "Aantal mag maximaal 3 decimalen hebben.");
+      assert.equal(invalid.errors["lines.0.unitPrice"], "Prijs mag niet negatief zijn.");
     }
   });
 

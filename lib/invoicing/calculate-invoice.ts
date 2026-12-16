@@ -31,6 +31,14 @@ export type InvoiceTotals = {
 const QUANTITY_SCALE = 3;
 const PRICE_SCALE = 4;
 const PRODUCT_TO_CENTS = BigInt(10 ** (QUANTITY_SCALE + PRICE_SCALE - 2));
+const ZERO = BigInt(0);
+
+function cents(value: bigint): number {
+  if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
+    throw new Error("Factuurbedrag is te groot.");
+  }
+  return Number(value);
+}
 
 function isBelgianVatRate(rate: number): rate is BelgianVatRate {
   return (BELGIAN_VAT_RATES as readonly number[]).includes(rate);
@@ -52,35 +60,36 @@ export function calculateInvoiceTotals(lines: InvoiceLineAmounts[]): InvoiceTota
     }
     const quantity = toScaledInt(line.quantity, QUANTITY_SCALE);
     const unitPrice = toScaledInt(line.unitPrice, PRICE_SCALE);
-    if (quantity === null || quantity <= 0 || unitPrice === null || unitPrice < 0) {
+    if (quantity === null || quantity <= ZERO || unitPrice === null || unitPrice < ZERO) {
       throw new Error("Ongeldig aantal of eenheidsprijs.");
     }
 
-    const product = BigInt(quantity) * BigInt(unitPrice);
-    const netCents = Number(roundHalfAwayFromZero(product, PRODUCT_TO_CENTS));
+    const netCents = cents(roundHalfAwayFromZero(quantity * unitPrice, PRODUCT_TO_CENTS));
     return { ...line, vatRate: line.vatRate, netCents };
   });
 
-  const taxableByRate = new Map<BelgianVatRate, number>();
+  const taxableByRate = new Map<BelgianVatRate, bigint>();
   for (const line of calculated) {
-    taxableByRate.set(line.vatRate, (taxableByRate.get(line.vatRate) ?? 0) + line.netCents);
+    const net = BigInt(line.netCents);
+    taxableByRate.set(line.vatRate, (taxableByRate.get(line.vatRate) ?? ZERO) + net);
   }
 
   const vatByRate: VatBreakdown[] = BELGIAN_VAT_RATES.flatMap((rate) => {
-    const taxableCents = taxableByRate.get(rate);
-    if (taxableCents === undefined) return [];
-    const vatCents = Number(roundHalfAwayFromZero(BigInt(taxableCents) * BigInt(rate), BigInt(100)));
+    const taxable = taxableByRate.get(rate);
+    if (taxable === undefined) return [];
+    const taxableCents = cents(taxable);
+    const vatCents = cents(roundHalfAwayFromZero(taxable * BigInt(rate), BigInt(100)));
     return [{ rate, taxableCents, vatCents }];
   });
 
-  const subtotalCents = calculated.reduce((sum, line) => sum + line.netCents, 0);
-  const vatTotalCents = vatByRate.reduce((sum, row) => sum + row.vatCents, 0);
+  const subtotalCents = cents(calculated.reduce((sum, line) => sum + BigInt(line.netCents), ZERO));
+  const vatTotalCents = cents(vatByRate.reduce((sum, row) => sum + BigInt(row.vatCents), ZERO));
 
   return {
     lines: calculated,
     vatByRate,
     subtotalCents,
     vatTotalCents,
-    totalCents: subtotalCents + vatTotalCents,
+    totalCents: cents(BigInt(subtotalCents) + BigInt(vatTotalCents)),
   };
 }
