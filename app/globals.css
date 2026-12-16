@@ -71,7 +71,7 @@ button,input,select{font:inherit}
 .form-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:8px}
 .customer-kind{display:block;color:#9aa4af;font-size:10px;margin-top:3px}
 .customer-banner{margin-bottom:14px}
-.customer-views{margin:0 0 14px}.customer-search{display:flex;align-items:end;gap:8px}
+.customer-views{margin:0 0 14px}.customer-search{display:flex;align-items:end;gap:8px}.company-logo-row{display:flex;gap:16px;align-items:center;margin:12px 0 16px}.company-logo{width:72px;height:72px;object-fit:contain;border:1px solid var(--line);border-radius:10px;background:#fff}.company-logo-empty{display:grid;place-items:center;color:#9aa4af;font-size:10px;text-align:center;padding:8px}
 .customer-search label{display:grid;gap:6px;font-size:11px;font-weight:600;color:#566475}
 .customer-search input{border:1px solid #dfe5e9;border-radius:7px;padding:10px 11px;min-width:220px;font-size:12px}
 .customer-pager{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:14px;font-size:12px;font-weight:700}

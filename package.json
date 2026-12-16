@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test lib/invoicing/calculate-invoice.test.ts lib/auth/validation.test.ts lib/auth/routes.test.ts lib/company/onboarding.test.ts lib/customers/customers.test.ts"
+    "test": "tsx --test lib/invoicing/calculate-invoice.test.ts lib/auth/validation.test.ts lib/auth/routes.test.ts lib/company/onboarding.test.ts lib/company/settings.test.ts lib/customers/customers.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",
