@@ -26,6 +26,11 @@ const lineSchema = z.object({
   vatRate: z
     .number("Kies een btw-tarief.")
     .refine((value): value is BelgianVatRate => (BELGIAN_VAT_RATES as readonly number[]).includes(value), "Kies 0%, 6%, 12% of 21%."),
+  position: z
+    .number("Positie is verplicht.")
+    .int("Positie moet een geheel getal zijn.")
+    .positive("Positie moet groter zijn dan 0.")
+    .max(100, "Positie is te groot."),
 });
 
 export const invoiceDraftSchema = z
@@ -39,7 +44,8 @@ export const invoiceDraftSchema = z
       .regex(/^[A-Za-z0-9][A-Za-z0-9./_-]*$/, "Factuurnummer bevat ongeldige tekens."),
     issueDate: isoDate,
     dueDate: isoDate,
-    lines: z.array(lineSchema).min(1, "Voeg minstens één factuurregel toe.").max(100, "Een factuur mag maximaal 100 regels hebben."),
+    lines: z.array(lineSchema).min(1, "Voeg minstens één factuurregel toe.").max(100, "Een factuur mag maximaal 100 regels hebben.")
+      .refine((lines) => new Set(lines.map((line) => line.position)).size === lines.length, "Elke regel heeft een eigen positie."),
   })
   .refine((draft) => draft.dueDate >= draft.issueDate, {
     message: "Vervaldatum mag niet vóór de factuurdatum liggen.",

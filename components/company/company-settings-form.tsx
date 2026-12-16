@@ -121,7 +121,7 @@ export function CompanySettingsForm({ values, canEditSensitive }: { values: Comp
           {state.fieldErrors?.invoicePrefix && <span className="field-error">{state.fieldErrors.invoicePrefix}</span>}
         </label>
         <label>
-          Volgend volgnummer
+          Startnummer van de eerste reeks
           <input name="nextNumber" inputMode="numeric" value={nextNumber} onChange={(event) => setNextNumber(event.target.value)} readOnly={!canEditSensitive} aria-invalid={Boolean(state.fieldErrors?.nextNumber)} className={state.fieldErrors?.nextNumber ? "input-invalid" : undefined} />
           {state.fieldErrors?.nextNumber && <span className="field-error">{state.fieldErrors.nextNumber}</span>}
         </label>
@@ -131,7 +131,7 @@ export function CompanySettingsForm({ values, canEditSensitive }: { values: Comp
           Jaartal in het factuurnummer
         </label>
       </div>
-      {preview && <p className="muted">Voorbeeld van het volgende nummer: {preview}</p>}
+      {preview && <p className="muted">Dit nummer geldt alleen zolang er nog geen reeks bestaat. Elke volgende jaarreeks begint bij 1. Een bestaande reeks verandert niet.</p>}
       <div className="form-actions">
         <button className="primary-button" type="submit" disabled={pending}>
           {pending ? "Gegevens worden opgeslagen…" : "Bedrijfsgegevens opslaan"}

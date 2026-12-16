@@ -52,7 +52,7 @@ test("invoice defaults only accept the supported choices", () => {
   assert.match(parsed.fieldErrors.paymentTermDays ?? "", /14, 30 of 60/);
   assert.match(parsed.fieldErrors.vatRate ?? "", /21 procent/);
   assert.match(parsed.fieldErrors.invoicePrefix ?? "", /8/);
-  assert.match(parsed.fieldErrors.nextNumber ?? "", /volgnummer/);
+  assert.match(parsed.fieldErrors.nextNumber ?? "", /startnummer/);
 });
 
 test("logo paths use the company id and a fixed file name", () => {
