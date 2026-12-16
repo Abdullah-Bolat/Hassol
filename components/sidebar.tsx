@@ -28,7 +28,7 @@ export function Sidebar({ user, companyName }: { user: SessionUser; companyName:
         <div className="nav-label">WERKRUIMTE</div>
         <nav className="nav-list">
           {links.map(({ href, label, icon: Icon }) => {
-            const active = pathname === href || (href === "/outgoing" && pathname.startsWith("/invoices"));
+            const active = pathname === href || (href === "/outgoing" && pathname.startsWith("/invoices")) || (href === "/customers" && pathname.startsWith("/customers"));
             return <Link key={href} href={href} className={`nav-link ${active ? "active" : ""}`}>
               <Icon size={18} strokeWidth={1.8} /> <span>{label}</span>
             </Link>;
@@ -46,6 +46,7 @@ export function Sidebar({ user, companyName }: { user: SessionUser; companyName:
       <nav className="mobile-nav">
         <Link href="/dashboard"><LayoutDashboard size={19}/><span>Home</span></Link>
         <Link href="/incoming"><Inbox size={19}/><span>Inkomend</span></Link>
+        <Link href="/customers"><Users size={19}/><span>Klanten</span></Link>
         <Link href="/outgoing"><Send size={19}/><span>Uitgaand</span></Link>
         <Link href="/uploads"><CloudUpload size={19}/><span>Upload</span></Link>
         <Link href="/settings"><Settings size={19}/><span>Meer</span></Link>
