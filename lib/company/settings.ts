@@ -135,7 +135,7 @@ export function parseCompanySettings(input: CompanySettingsValues): { ok: true; 
   }
   const nextNumber = Number(value.nextNumber);
   if (!Number.isInteger(nextNumber) || nextNumber < 1 || nextNumber > 999999) {
-    fieldErrors.nextNumber = "Gebruik een volgnummer van 1 tot 999999.";
+    fieldErrors.nextNumber = "Gebruik een startnummer van 1 tot 999999.";
   }
 
   if (Object.keys(fieldErrors).length > 0 || !vatNumber || !paymentTermDays || vatRate === undefined) {

@@ -33,11 +33,12 @@ export default function NewInvoicePage() {
     invoiceNumber,
     issueDate,
     dueDate,
-    lines: lines.map((line) => ({
+    lines: lines.map((line, index) => ({
       description: line.description,
       quantity: parseDecimalInput(line.quantity),
       unitPrice: parseDecimalInput(line.price),
       vatRate: line.vat,
+      position: index + 1,
     })),
   });
 

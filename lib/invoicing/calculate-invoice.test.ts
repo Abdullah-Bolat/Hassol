@@ -130,7 +130,7 @@ describe("validateInvoiceDraft", () => {
   it("accepts a complete Belgian draft without calculating totals", () => {
     const result = validateInvoiceDraft({
       ...baseDraft,
-      lines: [{ description: "Consultancy", quantity: 1, unitPrice: 850, vatRate: 21 }],
+      lines: [{ position: 1, description: "Consultancy", quantity: 1, unitPrice: 850, vatRate: 21 }],
     });
     assert.equal(result.ok, true);
     if (!result.ok) return;
@@ -142,7 +142,7 @@ describe("validateInvoiceDraft", () => {
     const result = validateInvoiceDraft({
       ...baseDraft,
       customerName: "  ",
-      lines: [{ description: " ", quantity: 1, unitPrice: 10, vatRate: 21 }],
+      lines: [{ position: 1, description: " ", quantity: 1, unitPrice: 10, vatRate: 21 }],
     });
     assert.equal(result.ok, false);
     if (!result.ok) {
@@ -155,7 +155,7 @@ describe("validateInvoiceDraft", () => {
     const result = validateInvoiceDraft({
       ...baseDraft,
       dueDate: "2026-12-01",
-      lines: [{ description: "Consultancy", quantity: 1, unitPrice: 10, vatRate: 21 }],
+      lines: [{ position: 1, description: "Consultancy", quantity: 1, unitPrice: 10, vatRate: 21 }],
     });
     assert.equal(result.ok, false);
     if (!result.ok) assert.match(result.errors.dueDate ?? "", /Vervaldatum/);
@@ -164,7 +164,7 @@ describe("validateInvoiceDraft", () => {
   it("rejects a non-Belgian VAT rate and a zero quantity", () => {
     const result = validateInvoiceDraft({
       ...baseDraft,
-      lines: [{ description: "Consultancy", quantity: 0, unitPrice: 10, vatRate: 9 }],
+      lines: [{ position: 1, description: "Consultancy", quantity: 0, unitPrice: 10, vatRate: 9 }],
     });
     assert.equal(result.ok, false);
     if (!result.ok) {
@@ -181,7 +181,7 @@ describe("validateInvoiceDraft", () => {
     const invalid = validateInvoiceDraft({
       ...baseDraft,
       invoiceNumber: "2026 0043",
-      lines: [{ description: "Consultancy", quantity: parseDecimalInput("1,1234"), unitPrice: parseDecimalInput("-1"), vatRate: 21 }],
+      lines: [{ position: 1, description: "Consultancy", quantity: parseDecimalInput("1,1234"), unitPrice: parseDecimalInput("-1"), vatRate: 21 }],
     });
     assert.equal(invalid.ok, false);
     if (!invalid.ok) {
@@ -191,11 +191,23 @@ describe("validateInvoiceDraft", () => {
     }
   });
 
+  it("rejects two lines with the same position", () => {
+    const result = validateInvoiceDraft({
+      ...baseDraft,
+      lines: [
+        { position: 1, description: "A", quantity: 1, unitPrice: 10, vatRate: 21 },
+        { position: 1, description: "B", quantity: 1, unitPrice: 10, vatRate: 6 },
+      ],
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.match(result.errors.lines ?? "", /positie/);
+  });
+
   it("rejects an impossible calendar date", () => {
     const result = validateInvoiceDraft({
       ...baseDraft,
       issueDate: "2026-02-31",
-      lines: [{ description: "Consultancy", quantity: 1, unitPrice: 10, vatRate: 21 }],
+      lines: [{ position: 1, description: "Consultancy", quantity: 1, unitPrice: 10, vatRate: 21 }],
     });
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.errors.issueDate, "Gebruik een geldige datum.");
