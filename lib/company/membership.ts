@@ -18,6 +18,7 @@ export async function findCompanyMembership(supabase: SupabaseClient): Promise<M
     .from("company_members")
     .select("company_id, companies(legal_name)")
     .order("created_at", { ascending: true })
+    .order("company_id", { ascending: true })
     .limit(1);
 
   if (error) return { status: "error" };
