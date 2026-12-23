@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { formatBelgianDate, formatEurFromCents } from "@/lib/format/be";
 import { listOutgoingInvoices } from "@/lib/invoices/queries";
@@ -39,6 +40,7 @@ export default async function OutgoingPage() {
                   <th>Vervaldatum</th>
                   <th>Bedrag</th>
                   <th>Status</th>
+                  <th>Actie</th>
                 </tr>
               </thead>
               <tbody>
@@ -52,11 +54,20 @@ export default async function OutgoingPage() {
                     <td>{invoice.dueDate ? formatBelgianDate(invoice.dueDate) : "—"}</td>
                     <td className="amount">{invoice.totalCents === null ? "—" : formatEurFromCents(invoice.totalCents)}</td>
                     <td>{invoice.statusLabel}</td>
+                    <td>
+                      {invoice.canEdit ? (
+                        <Link href={`/invoices/${invoice.id}/edit`} className="text-link">
+                          Bewerken
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                   </tr>
                 ))}
                 {invoices.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="empty-cell">
+                    <td colSpan={7} className="empty-cell">
                       Geen uitgaande facturen gevonden.
                     </td>
                   </tr>

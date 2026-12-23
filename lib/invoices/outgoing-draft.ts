@@ -35,6 +35,7 @@ export type DisplayInvoice = {
   dueDate: string | null;
   statusLabel: string;
   totalCents: number | null;
+  canEdit: boolean;
 };
 
 const statusLabels: Record<string, string> = {
@@ -80,6 +81,53 @@ export function mapOutgoingDraftError(message: string | undefined): string {
   return "Het concept kon niet worden opgeslagen.";
 }
 
+export function mapOutgoingDraftUpdateError(message: string | undefined): string {
+  const text = message ?? "";
+  if (text.includes("stale_invoice_edit")) {
+    return "Dit concept is elders gewijzigd. Herlaad de pagina voordat je verder wijzigt.";
+  }
+  if (text.includes("invoice_not_found")) return "Dit concept is niet gevonden.";
+  if (text.includes("outgoing_draft_required")) return "Alleen een uitgaand concept kan worden gewijzigd.";
+  if (text.includes("archived_customer")) return "Deze klant is gearchiveerd.";
+  if (text.includes("customer_not_found") || text.includes("customer_company_mismatch")) {
+    return "Deze klant is niet gevonden of hoort niet bij je onderneming.";
+  }
+  if (text.includes("draft_line_invalid") || text.includes("draft_lines_required")) return "Controleer de factuurregels.";
+  if (text.includes("due_date_before_issue")) return "Vervaldatum mag niet vóór de factuurdatum liggen.";
+  if (text.includes("draft_amount_overflow")) return "Het factuurbedrag is te groot om op te slaan.";
+  if (text.includes("authentication_required")) return "Je bent niet aangemeld.";
+  if (text.includes("company_membership_required")) return "Er is geen onderneming gevonden.";
+  if (text.includes("draft_input_incomplete")) return "Vul de klant en beide datums in.";
+  if (text.includes("permission denied")) return "Je hebt geen toegang om een concept te wijzigen.";
+  return "Het concept kon niet worden bijgewerkt.";
+}
+
+export function outgoingDraftUpdatePayload(
+  invoiceId: string,
+  expectedUpdatedAt: string,
+  draft: InvoiceDraft,
+): {
+  p_invoice_id: string;
+  p_customer_id: string;
+  p_issue_date: string;
+  p_due_date: string;
+  p_lines: OutgoingDraftLinePayload[];
+  p_expected_updated_at: string;
+} {
+  return {
+    p_invoice_id: invoiceId,
+    ...outgoingDraftPayload(draft),
+    p_expected_updated_at: expectedUpdatedAt,
+  };
+}
+
+/** Keep the database timestamp string unchanged, including microseconds. */
+export function preserveUpdatedAt(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  if (value.trim() === "") return null;
+  return value;
+}
+
 export function prepareOutgoingDraft(input: InvoiceDraftInput) {
   return validateInvoiceDraft(input);
 }
@@ -120,5 +168,6 @@ export function displayOutgoingInvoice(row: OutgoingInvoiceRow): DisplayInvoice 
     dueDate: row.due_date,
     statusLabel: statusLabels[row.document_status] ?? row.document_status,
     totalCents,
+    canEdit: row.document_status === "draft",
   };
 }
