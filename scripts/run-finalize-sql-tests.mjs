@@ -118,6 +118,7 @@ function applyMigrations() {
     "0011_update_outgoing_invoice_draft.sql",
     "0012_cancel_outgoing_draft_only.sql",
     "0013_finalize_outgoing_invoice_concurrency.sql",
+    "0014_outgoing_invoice_integrity_hardening.sql",
   ];
   if (files.join(",") !== expected.join(",")) {
     fail(`Unexpected migration set: ${files.join(", ")}`);
@@ -175,7 +176,12 @@ begin;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true);
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
 set local role authenticated;
-select public.finalize_outgoing_invoice('${invoiceId}', '${updatedAt}');
+select public.finalize_outgoing_invoice(
+  '${invoiceId}',
+  '${updatedAt}',
+  (select updated_at from public.customers where id = (select customer_id from public.invoices where id = '${invoiceId}')),
+  (select updated_at from public.companies where id = (select company_id from public.invoices where id = '${invoiceId}'))
+);
 commit;
 `;
 }

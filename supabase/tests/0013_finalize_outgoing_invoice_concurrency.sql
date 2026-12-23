@@ -99,7 +99,25 @@ as $$
   select updated_at from public.invoices where id = p_id;
 $$;
 
--- Function security: only the two-argument signature remains.
+create or replace function pg_temp.finalize_with_review(p_id uuid, p_invoice_updated_at timestamptz)
+returns text
+language plpgsql
+as $$
+declare
+  v_customer timestamptz;
+  v_company timestamptz;
+begin
+  select customer.updated_at, company.updated_at
+    into v_customer, v_company
+  from public.invoices as invoice
+  join public.customers as customer on customer.id = invoice.customer_id
+  join public.companies as company on company.id = invoice.company_id
+  where invoice.id = p_id;
+  return public.finalize_outgoing_invoice(p_id, p_invoice_updated_at, v_customer, v_company);
+end;
+$$;
+
+-- Function security: only the four-argument signature remains.
 do $$
 declare
   v_count integer;
@@ -129,26 +147,27 @@ begin
   where ns.nspname = 'public'
     and proc.proname = 'finalize_outgoing_invoice';
 
-  if v_args is distinct from 'p_invoice_id uuid, p_expected_updated_at timestamp with time zone'
+  if v_args is distinct from 'p_invoice_id uuid, p_expected_updated_at timestamp with time zone, p_expected_customer_updated_at timestamp with time zone, p_expected_company_updated_at timestamp with time zone'
      or v_definer is not true
      or v_config is distinct from array['search_path=pg_catalog, pg_temp']
      or v_owner is distinct from 'postgres' then
     raise exception 'finalize_security_config_invalid';
   end if;
 
-  if has_function_privilege('authenticated', 'public.finalize_outgoing_invoice(uuid, timestamptz)', 'EXECUTE') is not true then
+  if has_function_privilege('authenticated', 'public.finalize_outgoing_invoice(uuid, timestamptz, timestamptz, timestamptz)', 'EXECUTE') is not true then
     raise exception 'authenticated_cannot_execute_finalize';
   end if;
-  if has_function_privilege('anon', 'public.finalize_outgoing_invoice(uuid, timestamptz)', 'EXECUTE') then
+  if has_function_privilege('anon', 'public.finalize_outgoing_invoice(uuid, timestamptz, timestamptz, timestamptz)', 'EXECUTE') then
     raise exception 'anon_can_execute_finalize';
   end if;
-  if has_function_privilege('service_role', 'public.finalize_outgoing_invoice(uuid, timestamptz)', 'EXECUTE') then
+  if has_function_privilege('service_role', 'public.finalize_outgoing_invoice(uuid, timestamptz, timestamptz, timestamptz)', 'EXECUTE') then
     raise exception 'service_role_can_execute_finalize';
   end if;
-  if has_function_privilege('public', 'public.finalize_outgoing_invoice(uuid, timestamptz)', 'EXECUTE') then
+  if has_function_privilege('public', 'public.finalize_outgoing_invoice(uuid, timestamptz, timestamptz, timestamptz)', 'EXECUTE') then
     raise exception 'public_can_execute_finalize';
   end if;
-  if to_regprocedure('public.finalize_outgoing_invoice(uuid)') is not null then
+  if to_regprocedure('public.finalize_outgoing_invoice(uuid)') is not null
+     or to_regprocedure('public.finalize_outgoing_invoice(uuid, timestamptz)') is not null then
     raise exception 'old_finalize_signature_still_callable';
   end if;
 end;
@@ -175,7 +194,7 @@ begin
     )
   );
   v_updated := pg_temp.invoice_updated_at(v_id);
-  v_number := public.finalize_outgoing_invoice(v_id, v_updated);
+  v_number := pg_temp.finalize_with_review(v_id, v_updated);
 
   if v_number is distinct from 'F2026-0001' then
     raise exception 'invoice_number_invalid:%', v_number;
@@ -206,7 +225,7 @@ declare
 begin
   perform pg_temp.expect_error(
     format(
-      'select public.finalize_outgoing_invoice(%L, %L)',
+      'select pg_temp.finalize_with_review(%L, %L)',
       current_setting('test.finalized_id'),
       current_setting('test.finalized_updated_at')
     ),
@@ -255,7 +274,7 @@ begin
 
   perform pg_temp.expect_error(
     format(
-      'select public.finalize_outgoing_invoice(%L, %L)',
+      'select pg_temp.finalize_with_review(%L, %L)',
       v_id,
       v_updated - interval '1 second'
     ),
@@ -314,7 +333,7 @@ begin
     and sequence_year = 2026;
 
   perform pg_temp.expect_error(
-    format('select public.finalize_outgoing_invoice(%L, %L)', v_id, v_original),
+    format('select pg_temp.finalize_with_review(%L, %L)', v_id, v_original),
     'stale_invoice_review'
   );
 
@@ -365,7 +384,7 @@ begin
   v_updated := pg_temp.invoice_updated_at(current_setting('test.archived_draft_id')::uuid);
   perform pg_temp.expect_error(
     format(
-      'select public.finalize_outgoing_invoice(%L, %L)',
+      'select pg_temp.finalize_with_review(%L, %L)',
       current_setting('test.archived_draft_id'),
       v_updated
     ),
@@ -388,7 +407,7 @@ begin
   );
   v_updated := pg_temp.invoice_updated_at(v_id);
   perform pg_temp.expect_error(
-    format('select public.finalize_outgoing_invoice(%L, %L)', v_id, v_updated),
+    format('select pg_temp.finalize_with_review(%L, %L)', v_id, v_updated),
     'invoice_buyer_incomplete'
   );
 end;
@@ -429,7 +448,7 @@ begin
   v_updated := pg_temp.invoice_updated_at('70000000-0000-0000-0000-0000000000d1');
   perform pg_temp.expect_error(
     format(
-      'select public.finalize_outgoing_invoice(%L, %L)',
+      'select pg_temp.finalize_with_review(%L, %L)',
       '70000000-0000-0000-0000-0000000000d1',
       v_updated
     ),
@@ -474,7 +493,7 @@ begin
   v_updated := pg_temp.invoice_updated_at(v_id);
 
   perform pg_temp.expect_error(
-    format('select public.finalize_outgoing_invoice(%L, %L)', v_id, v_updated),
+    format('select pg_temp.finalize_with_review(%L, %L)', v_id, v_updated),
     'invoice_seller_incomplete'
   );
 
@@ -507,7 +526,7 @@ set local role authenticated;
 do $$
 begin
   perform pg_temp.expect_error(
-    'select public.finalize_outgoing_invoice(''70000000-0000-0000-0000-0000000000d1'', pg_catalog.now())',
+    'select public.finalize_outgoing_invoice(''70000000-0000-0000-0000-0000000000d1'', pg_catalog.now(), pg_catalog.now(), pg_catalog.now())',
     'authentication_required'
   );
 end;
@@ -521,13 +540,13 @@ do $$
 begin
   perform pg_temp.expect_error(
     format(
-      'select public.finalize_outgoing_invoice(%L, pg_catalog.now())',
+      'select public.finalize_outgoing_invoice(%L, pg_catalog.now(), pg_catalog.now(), pg_catalog.now())',
       current_setting('test.archived_draft_id')
     ),
     'invoice_not_found'
   );
   perform pg_temp.expect_error(
-    'select public.finalize_outgoing_invoice(''70000000-0000-0000-0000-000000009999'', pg_catalog.now())',
+    'select public.finalize_outgoing_invoice(''70000000-0000-0000-0000-000000009999'', pg_catalog.now(), pg_catalog.now(), pg_catalog.now())',
     'invoice_not_found'
   );
 end;
@@ -538,7 +557,7 @@ set local role anon;
 do $$
 begin
   begin
-    perform public.finalize_outgoing_invoice('70000000-0000-0000-0000-0000000000d1', pg_catalog.now());
+    perform public.finalize_outgoing_invoice('70000000-0000-0000-0000-0000000000d1', pg_catalog.now(), pg_catalog.now(), pg_catalog.now());
     raise exception 'anon_executed_finalize';
   exception
     when insufficient_privilege then
@@ -554,7 +573,7 @@ set local role service_role;
 do $$
 begin
   begin
-    perform public.finalize_outgoing_invoice('70000000-0000-0000-0000-0000000000d1', pg_catalog.now());
+    perform public.finalize_outgoing_invoice('70000000-0000-0000-0000-0000000000d1', pg_catalog.now(), pg_catalog.now(), pg_catalog.now());
     raise exception 'service_role_executed_finalize';
   exception
     when insufficient_privilege then

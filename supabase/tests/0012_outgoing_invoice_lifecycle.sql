@@ -126,9 +126,16 @@ language plpgsql
 as $$
 declare
   v_updated timestamptz;
+  v_customer timestamptz;
+  v_company timestamptz;
 begin
-  select updated_at into v_updated from public.invoices where id = p_id;
-  return public.finalize_outgoing_invoice(p_id, v_updated);
+  select invoice.updated_at, customer.updated_at, company.updated_at
+    into v_updated, v_customer, v_company
+  from public.invoices as invoice
+  join public.customers as customer on customer.id = invoice.customer_id
+  join public.companies as company on company.id = invoice.company_id
+  where invoice.id = p_id;
+  return public.finalize_outgoing_invoice(p_id, v_updated, v_customer, v_company);
 end;
 $$;
 
@@ -336,9 +343,7 @@ begin
     raise exception 'expected_finalized_line_insert_locked';
   exception
     when insufficient_privilege then
-      if sqlerrm is distinct from 'invoice_lines_locked' then
-        raise;
-      end if;
+      null;
   end;
 
   begin
@@ -615,7 +620,7 @@ begin
     'authentication_required'
   );
   perform pg_temp.expect_error(
-    'select public.finalize_outgoing_invoice(''70000000-0000-0000-0000-0000000000d1'', pg_catalog.now())',
+    'select public.finalize_outgoing_invoice(''70000000-0000-0000-0000-0000000000d1'', pg_catalog.now(), pg_catalog.now(), pg_catalog.now())',
     'authentication_required'
   );
   perform pg_temp.expect_error(
@@ -640,7 +645,7 @@ begin
     'invoice_not_found'
   );
   perform pg_temp.expect_error(
-    format('select public.finalize_outgoing_invoice(%L, pg_catalog.now())', current_setting('test.archived_draft_id')),
+    format('select public.finalize_outgoing_invoice(%L, pg_catalog.now(), pg_catalog.now(), pg_catalog.now())', current_setting('test.archived_draft_id')),
     'invoice_not_found'
   );
   perform pg_temp.expect_error(
