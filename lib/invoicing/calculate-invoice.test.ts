@@ -5,8 +5,7 @@ import { parseDecimalInput, roundHalfAwayFromZero, toScaledInt } from "./money";
 import { validateInvoiceDraft } from "./validate-draft";
 
 const baseDraft = {
-  customerName: "ABC Consulting",
-  invoiceNumber: "2026-0043",
+  customerId: "11000000-0000-0000-0000-0000000000a1",
   issueDate: "2026-12-10",
   dueDate: "2026-12-24",
 };
@@ -134,19 +133,19 @@ describe("validateInvoiceDraft", () => {
     });
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.draft.customerName, "ABC Consulting");
+    assert.equal(result.draft.customerId, "11000000-0000-0000-0000-0000000000a1");
     assert.equal(calculateInvoiceTotals(result.draft.lines).totalCents, 102850);
   });
 
   it("requires a customer and a description", () => {
     const result = validateInvoiceDraft({
       ...baseDraft,
-      customerName: "  ",
+      customerId: "  ",
       lines: [{ position: 1, description: " ", quantity: 1, unitPrice: 10, vatRate: 21 }],
     });
     assert.equal(result.ok, false);
     if (!result.ok) {
-      assert.equal(result.errors.customerName, "Selecteer een klant.");
+      assert.equal(result.errors.customerId, "Selecteer een klant.");
       assert.equal(result.errors["lines.0.description"], "Omschrijving is verplicht.");
     }
   });
@@ -173,19 +172,17 @@ describe("validateInvoiceDraft", () => {
     }
   });
 
-  it("rejects an empty draft, too many decimals, a negative price and an invalid number", () => {
+  it("rejects an empty draft, too many decimals and a negative price", () => {
     const empty = validateInvoiceDraft({ ...baseDraft, lines: [] });
     assert.equal(empty.ok, false);
     if (!empty.ok) assert.equal(empty.errors.lines, "Voeg minstens één factuurregel toe.");
 
     const invalid = validateInvoiceDraft({
       ...baseDraft,
-      invoiceNumber: "2026 0043",
       lines: [{ position: 1, description: "Consultancy", quantity: parseDecimalInput("1,1234"), unitPrice: parseDecimalInput("-1"), vatRate: 21 }],
     });
     assert.equal(invalid.ok, false);
     if (!invalid.ok) {
-      assert.equal(invalid.errors.invoiceNumber, "Factuurnummer bevat ongeldige tekens.");
       assert.equal(invalid.errors["lines.0.quantity"], "Aantal mag maximaal 3 decimalen hebben.");
       assert.equal(invalid.errors["lines.0.unitPrice"], "Prijs mag niet negatief zijn.");
     }

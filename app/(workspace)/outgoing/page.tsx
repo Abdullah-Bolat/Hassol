@@ -1,11 +1,71 @@
 import { PageHeader } from "@/components/page-header";
-import { InvoiceTable } from "@/components/invoice-table";
-import { money, invoices } from "@/lib/demo-data";
+import { formatBelgianDate, formatEurFromCents } from "@/lib/format/be";
+import { listOutgoingInvoices } from "@/lib/invoices/queries";
 
-export default function OutgoingPage() {
-  const rows = invoices.filter(x => x.type === "outgoing");
-  return <><PageHeader title="Uitgaande facturen" description="Beheer de facturen die je naar klanten verstuurt." action="Nieuwe factuur" href="/invoices/new"/>
-    <div className="mini-summary"><div><small>Facturen deze maand</small><b>{rows.length}</b></div><div><small>Gefactureerd</small><b>{money(3615)}</b></div><div><small>Te ontvangen</small><b>{money(875)}</b></div></div>
-    <section className="panel"><div className="panel-heading"><div><h2>Alle uitgaande facturen</h2><p>Demo-overzicht · December 2026</p></div><div className="filter-pills"><button className="filter-active">Alle</button><button>Concept</button><button>Verzonden</button><button>Afgeleverd</button></div></div><InvoiceTable type="outgoing"/></section>
-  </>;
+export default async function OutgoingPage() {
+  const invoices = await listOutgoingInvoices();
+  const totalCents = invoices?.reduce((sum, invoice) => sum + (invoice.totalCents ?? 0), 0) ?? 0;
+
+  return (
+    <>
+      <PageHeader title="Uitgaande facturen" description="Beheer de facturen die je naar klanten verstuurt." action="Nieuwe factuur" href="/invoices/new" />
+      <div className="mini-summary">
+        <div>
+          <small>Uitgaande facturen</small>
+          <b>{invoices?.length ?? "—"}</b>
+        </div>
+        <div>
+          <small>Berekend totaal</small>
+          <b>{invoices ? formatEurFromCents(totalCents) : "—"}</b>
+        </div>
+      </div>
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Alle uitgaande facturen</h2>
+            <p>Concepten hebben nog geen factuurnummer. Bedragen komen uit de factuurregels.</p>
+          </div>
+        </div>
+        {invoices === null ? (
+          <p className="form-alert">De uitgaande facturen konden niet worden geladen.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Factuur</th>
+                  <th>Klant</th>
+                  <th>Factuurdatum</th>
+                  <th>Vervaldatum</th>
+                  <th>Bedrag</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoices.map((invoice) => (
+                  <tr key={invoice.id}>
+                    <td>
+                      <b>{invoice.numberLabel}</b>
+                    </td>
+                    <td>{invoice.customerName}</td>
+                    <td>{formatBelgianDate(invoice.issueDate)}</td>
+                    <td>{invoice.dueDate ? formatBelgianDate(invoice.dueDate) : "—"}</td>
+                    <td className="amount">{invoice.totalCents === null ? "—" : formatEurFromCents(invoice.totalCents)}</td>
+                    <td>{invoice.statusLabel}</td>
+                  </tr>
+                ))}
+                {invoices.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="empty-cell">
+                      Geen uitgaande facturen gevonden.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
 }

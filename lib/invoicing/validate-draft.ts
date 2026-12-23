@@ -35,13 +35,10 @@ const lineSchema = z.object({
 
 export const invoiceDraftSchema = z
   .object({
-    customerName: z.string().trim().min(1, "Selecteer een klant.").max(200, "Klantnaam is te lang."),
-    invoiceNumber: z
+    customerId: z
       .string()
       .trim()
-      .min(1, "Factuurnummer is verplicht.")
-      .max(35, "Factuurnummer mag maximaal 35 tekens zijn.")
-      .regex(/^[A-Za-z0-9][A-Za-z0-9./_-]*$/, "Factuurnummer bevat ongeldige tekens."),
+      .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Selecteer een klant."),
     issueDate: isoDate,
     dueDate: isoDate,
     lines: z.array(lineSchema).min(1, "Voeg minstens één factuurregel toe.").max(100, "Een factuur mag maximaal 100 regels hebben.")
