@@ -1,4 +1,5 @@
 import { loadCompanySession } from "@/lib/company/session";
+import { loadOutgoingDraftWithClient, type LoadOutgoingDraftResult } from "@/lib/invoices/load-outgoing-draft";
 import { displayOutgoingInvoice, type DisplayInvoice, type OutgoingInvoiceRow } from "@/lib/invoices/outgoing-draft";
 
 export type CustomerOption = { id: string; name: string };
@@ -31,4 +32,10 @@ export async function listOutgoingInvoices(): Promise<DisplayInvoice[] | null> {
 
   if (error) return null;
   return ((data ?? []) as OutgoingInvoiceRow[]).map(displayOutgoingInvoice);
+}
+
+export async function loadOutgoingDraft(invoiceId: string): Promise<LoadOutgoingDraftResult> {
+  const session = await loadCompanySession();
+  if (session.status !== "ready") return { status: "error" };
+  return loadOutgoingDraftWithClient(session.supabase, session.companyId, invoiceId);
 }

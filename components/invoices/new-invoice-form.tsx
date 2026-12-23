@@ -3,46 +3,51 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, ArrowLeft, Info } from "lucide-react";
-import { saveOutgoingDraft } from "@/lib/invoices/actions";
+import { Plus, Trash2, ArrowLeft, ArrowDown, ArrowUp, Info } from "lucide-react";
+import { saveOutgoingDraft, updateOutgoingDraft } from "@/lib/invoices/actions";
+import {
+  ARCHIVED_DRAFT_CUSTOMER_MESSAGE,
+  addDraftLine,
+  customerOptionsForDraft,
+  draftInputFromForm,
+  emptyDraftLine,
+  moveDraftLine,
+  removeDraftLine,
+  updateDraftLine,
+  type DraftFormLine,
+  type OutgoingDraftFormValues,
+} from "@/lib/invoices/draft-form";
 import type { CustomerOption } from "@/lib/invoices/queries";
 import { formatEurFromCents } from "@/lib/format/be";
 import { calculateInvoiceTotals, type BelgianVatRate } from "@/lib/invoicing/calculate-invoice";
-import { parseDecimalInput } from "@/lib/invoicing/money";
-import { validateInvoiceDraft, type InvoiceDraftInput } from "@/lib/invoicing/validate-draft";
+import { validateInvoiceDraft } from "@/lib/invoicing/validate-draft";
 
-type Line = { description: string; quantity: string; price: string; vat: BelgianVatRate };
-
-const emptyLine = (): Line => ({ description: "", quantity: "1", price: "0", vat: 21 });
-
-export function NewInvoiceForm({ customers }: { customers: CustomerOption[] }) {
+export function NewInvoiceForm({
+  customers,
+  draft,
+}: {
+  customers: CustomerOption[];
+  draft?: OutgoingDraftFormValues;
+}) {
   const router = useRouter();
-  const [customerId, setCustomerId] = useState("");
-  const [issueDate, setIssueDate] = useState("2026-12-10");
-  const [dueDate, setDueDate] = useState("2026-12-24");
-  const [lines, setLines] = useState<Line[]>([{ description: "Consultancy", quantity: "1", price: "850", vat: 21 }]);
+  const editing = Boolean(draft);
+  const options = customerOptionsForDraft(customers, draft?.archivedCustomer ?? null);
+  const [customerId, setCustomerId] = useState(draft?.customerId ?? "");
+  const [issueDate, setIssueDate] = useState(draft?.issueDate ?? "2026-12-10");
+  const [dueDate, setDueDate] = useState(draft?.dueDate ?? "2026-12-24");
+  const [lines, setLines] = useState<DraftFormLine[]>(draft?.lines ?? [{ description: "Consultancy", quantity: "1", price: "850", vat: 21 }]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
   const [review, setReview] = useState("");
   const [pending, setPending] = useState(false);
+  const archivedSelected = Boolean(draft?.archivedCustomer && customerId === draft.archivedCustomer.id);
 
-  const updateLine = (index: number, patch: Partial<Line>) => {
-    setLines((current) => current.map((line, i) => (i === index ? { ...line, ...patch } : line)));
+  const updateLine = (index: number, patch: Partial<DraftFormLine>) => {
+    setLines((current) => updateDraftLine(current, index, patch));
     setReview("");
   };
 
-  const draftInput = (): InvoiceDraftInput => ({
-    customerId,
-    issueDate,
-    dueDate,
-    lines: lines.map((line, index) => ({
-      description: line.description,
-      quantity: parseDecimalInput(line.quantity),
-      unitPrice: parseDecimalInput(line.price),
-      vatRate: line.vat,
-      position: index + 1,
-    })),
-  });
+  const draftInput = () => draftInputFromForm(customerId, issueDate, dueDate, lines);
 
   const checked = validateInvoiceDraft(draftInput());
   const totals = checked.ok ? calculateInvoiceTotals(checked.draft.lines) : null;
@@ -52,6 +57,12 @@ export function NewInvoiceForm({ customers }: { customers: CustomerOption[] }) {
     if (!result.ok) {
       setErrors(result.errors);
       setFormError("");
+      setReview("");
+      return;
+    }
+    if (archivedSelected) {
+      setErrors({});
+      setFormError(ARCHIVED_DRAFT_CUSTOMER_MESSAGE);
       setReview("");
       return;
     }
@@ -68,12 +79,20 @@ export function NewInvoiceForm({ customers }: { customers: CustomerOption[] }) {
       setReview("");
       return;
     }
+    if (archivedSelected) {
+      setErrors({});
+      setFormError(ARCHIVED_DRAFT_CUSTOMER_MESSAGE);
+      setReview("");
+      return;
+    }
 
     setPending(true);
     setErrors({});
     setFormError("");
     setReview("");
-    const saved = await saveOutgoingDraft(draftInput());
+    const saved = draft
+      ? await updateOutgoingDraft(draft.invoiceId, draft.expectedUpdatedAt, draftInput())
+      : await saveOutgoingDraft(draftInput());
     if (!saved.ok) {
       setPending(false);
       setErrors(saved.errors ?? {});
@@ -90,9 +109,14 @@ export function NewInvoiceForm({ customers }: { customers: CustomerOption[] }) {
         <Info size={17} />
         Een concept krijgt nog geen factuurnummer. De totalen worden berekend uit de factuurregels.
       </div>
-      {customers.length === 0 && (
+      {options.length === 0 && (
         <p className="form-alert">
           Voeg eerst een actieve klant toe. <Link href="/customers/new">Klant toevoegen</Link>
+        </p>
+      )}
+      {archivedSelected && (
+        <p className="form-alert" role="alert">
+          {ARCHIVED_DRAFT_CUSTOMER_MESSAGE}
         </p>
       )}
       {formError && (
@@ -121,7 +145,7 @@ export function NewInvoiceForm({ customers }: { customers: CustomerOption[] }) {
               }}
             >
               <option value="">Selecteer een klant</option>
-              {customers.map((customer) => (
+              {options.map((customer) => (
                 <option key={customer.id} value={customer.id}>
                   {customer.name}
                 </option>
@@ -213,17 +237,43 @@ export function NewInvoiceForm({ customers }: { customers: CustomerOption[] }) {
               </select>
               {errors[`lines.${index}.vatRate`] && <span className="field-error">{errors[`lines.${index}.vatRate`]}</span>}
             </label>
-            <button
-              className="icon-button remove-line"
-              type="button"
-              onClick={() => {
-                setLines((current) => current.filter((_, i) => i !== index));
-                setReview("");
-              }}
-              aria-label="Regel verwijderen"
-            >
-              <Trash2 size={17} />
-            </button>
+            <div className="line-actions">
+              <button
+                className="icon-button"
+                type="button"
+                onClick={() => {
+                  setLines((current) => moveDraftLine(current, index, -1));
+                  setReview("");
+                }}
+                disabled={index === 0}
+                aria-label="Regel omhoog"
+              >
+                <ArrowUp size={17} />
+              </button>
+              <button
+                className="icon-button"
+                type="button"
+                onClick={() => {
+                  setLines((current) => moveDraftLine(current, index, 1));
+                  setReview("");
+                }}
+                disabled={index === lines.length - 1}
+                aria-label="Regel omlaag"
+              >
+                <ArrowDown size={17} />
+              </button>
+              <button
+                className="icon-button remove-line"
+                type="button"
+                onClick={() => {
+                  setLines((current) => removeDraftLine(current, index));
+                  setReview("");
+                }}
+                aria-label="Regel verwijderen"
+              >
+                <Trash2 size={17} />
+              </button>
+            </div>
           </div>
         ))}
         {errors.lines && <p className="field-error">{errors.lines}</p>}
@@ -231,7 +281,7 @@ export function NewInvoiceForm({ customers }: { customers: CustomerOption[] }) {
           className="secondary-button"
           type="button"
           onClick={() => {
-            setLines((current) => [...current, emptyLine()]);
+            setLines((current) => addDraftLine(current));
             setReview("");
           }}
         >
@@ -267,11 +317,13 @@ export function NewInvoiceForm({ customers }: { customers: CustomerOption[] }) {
         <button className="secondary-button" type="button" onClick={checkDraft} disabled={pending}>
           Factuur controleren
         </button>
-        <button className="primary-button" type="button" onClick={saveDraft} disabled={pending || customers.length === 0}>
-          {pending ? "Concept wordt opgeslagen…" : "Concept opslaan"}
+        <button className="primary-button" type="button" onClick={saveDraft} disabled={pending || options.length === 0 || archivedSelected}>
+          {pending ? (editing ? "Wijzigingen worden opgeslagen…" : "Concept wordt opgeslagen…") : editing ? "Wijzigingen opslaan" : "Concept opslaan"}
         </button>
       </div>
       {review && <div className="demo-callout review-ok">{review}</div>}
     </>
   );
 }
+
+export { emptyDraftLine };

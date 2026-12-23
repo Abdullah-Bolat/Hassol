@@ -141,6 +141,8 @@ describe("session company context", () => {
     assert.doesNotMatch(actions, /company_id/);
     assert.match(queries, /loadCompanySession/);
     assert.match(queries, /session\.companyId/);
+    assert.match(queries, /loadOutgoingDraftWithClient/);
+    assert.doesNotMatch(actions, /update_outgoing_invoice_draft/);
   });
 });
 
