@@ -1,0 +1,299 @@
+import { spawn, spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const CONTAINER = "supabase_db_project-invoice-starter";
+const SOURCE_DB = "postgres";
+const TEST_DB = "sprint61_lifecycle_0012";
+const LOCAL_HOST = "127.0.0.1";
+
+function fail(message) {
+  throw new Error(message);
+}
+
+function dockerPsql(database, sql, extraArgs = []) {
+  const result = spawnSync(
+    "docker",
+    ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", ...extraArgs],
+    { encoding: "utf8", input: sql },
+  );
+  if (result.status !== 0) {
+    fail(`${result.stdout ?? ""}${result.stderr ?? ""}`.trim() || `psql failed on ${database}`);
+  }
+  return `${result.stdout ?? ""}`;
+}
+
+function dockerPsqlAsync(database, sql) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "docker",
+      ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1"],
+      { stdio: ["pipe", "pipe", "pipe"] },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("close", (code) => {
+      if (code !== 0) reject(new Error(`${stdout}${stderr}`.trim() || "concurrent psql failed"));
+      else resolve(stdout);
+    });
+    child.stdin.end(sql);
+  });
+}
+
+function assertLocalOnly() {
+  const inspect = spawnSync("docker", ["inspect", "-f", "{{.Name}} {{.State.Running}}", CONTAINER], { encoding: "utf8" });
+  if (inspect.status !== 0 || !`${inspect.stdout}`.includes("true")) {
+    fail("Local Supabase database container is not running.");
+  }
+
+  const address = dockerPsql(SOURCE_DB, "select inet_server_addr(), current_database();");
+  if (!address.includes(SOURCE_DB)) {
+    fail("Refusing to run lifecycle tests: unexpected database.");
+  }
+
+  const port = spawnSync("docker", ["port", CONTAINER, "5432"], { encoding: "utf8" });
+  if (!`${port.stdout}`.includes(`${LOCAL_HOST}:54322`) && !`${port.stdout}`.includes("54322")) {
+    fail("Refusing to run lifecycle tests: database is not the local Supabase port.");
+  }
+}
+
+function recreateTestDatabase() {
+  dockerPsql(SOURCE_DB, `select pg_terminate_backend(pid) from pg_stat_activity where datname = '${TEST_DB}' and pid <> pg_backend_pid();`);
+  dockerPsql(SOURCE_DB, `drop database if exists ${TEST_DB};`);
+  dockerPsql(SOURCE_DB, `create database ${TEST_DB};`);
+}
+
+function dumpSchemas(extraArgs) {
+  const dump = spawnSync(
+    "docker",
+    ["exec", CONTAINER, "pg_dump", "-U", "postgres", "-d", SOURCE_DB, "--schema-only", "--no-owner", "--no-privileges", ...extraArgs],
+    { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 },
+  );
+  if (dump.status !== 0) {
+    fail(`${dump.stderr ?? ""}`.trim() || "Could not dump local auth/storage schemas.");
+  }
+  return dump.stdout;
+}
+
+function copySupabaseSchemas() {
+  dockerPsql(
+    TEST_DB,
+    `
+    create or replace function public.handle_new_user()
+    returns trigger
+    language plpgsql
+    as $$
+    begin
+      return new;
+    end;
+    $$;
+    `,
+  );
+  dockerPsql(TEST_DB, dumpSchemas(["--schema=auth", "--schema=extensions"]));
+  dockerPsql(TEST_DB, "drop trigger if exists on_auth_user_created on auth.users;");
+}
+
+function applyMigrations() {
+  const dir = join("supabase", "migrations");
+  const files = readdirSync(dir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  const expected = [
+    "0001_initial_schema.sql",
+    "0002_company_onboarding.sql",
+    "0003_authenticated_grants.sql",
+    "0004_company_onboarding_validation.sql",
+    "0005_customer_management.sql",
+    "0006_customer_constraint_safety.sql",
+    "0007_company_settings.sql",
+    "0008_outgoing_invoice_preparation.sql",
+    "0009_outgoing_invoice_finalization.sql",
+    "0010_create_outgoing_invoice_draft.sql",
+    "0011_update_outgoing_invoice_draft.sql",
+    "0012_cancel_outgoing_draft_only.sql",
+  ];
+  if (files.join(",") !== expected.join(",")) {
+    fail(`Unexpected migration set: ${files.join(", ")}`);
+  }
+
+  dockerPsql(TEST_DB, "create extension if not exists pgcrypto;");
+  dockerPsql(
+    TEST_DB,
+    `
+    grant usage on schema public to anon, authenticated, service_role;
+    grant usage on schema auth to anon, authenticated, service_role;
+    `,
+  );
+
+  for (const file of expected) {
+    if (file === "0007_company_settings.sql") {
+      dockerPsql(TEST_DB, dumpSchemas(["--schema=storage"]).replace(/CREATE POLICY[\s\S]*?;\r?\n/g, ""));
+      dockerPsql(TEST_DB, "grant usage on schema storage to anon, authenticated, service_role;");
+    }
+    const sql = readFileSync(join(dir, file), "utf8");
+    try {
+      dockerPsql(TEST_DB, sql);
+    } catch (error) {
+      fail(`Migration ${file} failed:\n${error instanceof Error ? error.message : error}`);
+    }
+    console.log(`Applied ${file}`);
+  }
+}
+
+function runSqlTests() {
+  const sql = readFileSync(join("supabase", "tests", "0012_outgoing_invoice_lifecycle.sql"), "utf8");
+  dockerPsql(TEST_DB, sql);
+  console.log("Lifecycle SQL tests passed");
+}
+
+function authSql(invoiceId) {
+  return `
+begin;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
+set local role authenticated;
+select public.finalize_outgoing_invoice('${invoiceId}');
+commit;
+`;
+}
+
+async function runConcurrencyTests() {
+  dockerPsql(
+    TEST_DB,
+    `
+    insert into auth.users (id) values
+      ('00000000-0000-0000-0000-0000000000a1')
+    on conflict (id) do nothing;
+
+    insert into public.companies (
+      id, legal_name, country_code, vat_number, address_line1, postal_code, city, email
+    ) values (
+      '10000000-0000-0000-0000-0000000000a1',
+      'Oudste BV', 'BE', 'BE0111111113', 'Kerkstraat 1', '3500', 'Hasselt', 'a@example.be'
+    );
+
+    insert into public.company_members (company_id, user_id, role)
+    values ('10000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a1', 'owner');
+
+    insert into public.customers (
+      id, company_id, customer_kind, name, first_name, last_name, country_code, address_line1, postal_code, city
+    ) values (
+      '11000000-0000-0000-0000-0000000000a1',
+      '10000000-0000-0000-0000-0000000000a1',
+      'private', 'An Peeters', 'An', 'Peeters', 'BE', 'Dorpsstraat 1', '3500', 'Hasselt'
+    );
+    `,
+  );
+
+  const created = dockerPsql(
+    TEST_DB,
+    `
+    select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+    set role authenticated;
+    select public.create_outgoing_invoice_draft(
+      '11000000-0000-0000-0000-0000000000a1',
+      date '2026-12-10',
+      date '2026-12-24',
+      jsonb_build_array(jsonb_build_object('description', 'A', 'quantity', 1, 'unitPrice', 10, 'vatRate', 21, 'position', 1))
+    );
+    select public.create_outgoing_invoice_draft(
+      '11000000-0000-0000-0000-0000000000a1',
+      date '2026-12-10',
+      date '2026-12-24',
+      jsonb_build_array(jsonb_build_object('description', 'B', 'quantity', 1, 'unitPrice', 20, 'vatRate', 21, 'position', 1))
+    );
+    reset role;
+    `,
+  );
+
+  const ids = [...created.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi)].map((match) => match[0]);
+  const draftIds = ids.filter((id) => !id.startsWith("00000000") && !id.startsWith("10000000") && !id.startsWith("11000000"));
+  if (draftIds.length < 2) {
+    fail(`Could not create concurrency drafts:\n${created}`);
+  }
+
+  const [first, second] = await Promise.all([
+    dockerPsqlAsync(TEST_DB, authSql(draftIds[0])),
+    dockerPsqlAsync(TEST_DB, authSql(draftIds[1])),
+  ]);
+
+  const numbers = dockerPsql(
+    TEST_DB,
+    `
+    select invoice_number, count(*)
+    from public.invoices
+    where id in ('${draftIds[0]}', '${draftIds[1]}')
+    group by invoice_number
+    order by invoice_number;
+    `,
+  );
+  if (numbers.includes("F2026-0001") === false || numbers.includes("F2026-0002") === false) {
+    fail(`Concurrent finalization numbers were not unique:\n${first}\n${second}\n${numbers}`);
+  }
+  console.log("Concurrent finalization of two drafts produced unique numbers");
+
+  const sameDraft = dockerPsql(
+    TEST_DB,
+    `
+    select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+    set role authenticated;
+    select public.create_outgoing_invoice_draft(
+      '11000000-0000-0000-0000-0000000000a1',
+      date '2026-12-11',
+      date '2026-12-25',
+      jsonb_build_array(jsonb_build_object('description', 'C', 'quantity', 1, 'unitPrice', 30, 'vatRate', 21, 'position', 1))
+    );
+    reset role;
+    `,
+  );
+  const sameId = [...sameDraft.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi)]
+    .map((match) => match[0])
+    .find((id) => !id.startsWith("00000000") && !id.startsWith("10000000") && !id.startsWith("11000000"));
+  if (!sameId) fail(`Could not create same-draft concurrency fixture:\n${sameDraft}`);
+
+  const results = await Promise.allSettled([
+    dockerPsqlAsync(TEST_DB, authSql(sameId)),
+    dockerPsqlAsync(TEST_DB, authSql(sameId)),
+  ]);
+  const fulfilled = results.filter((result) => result.status === "fulfilled").length;
+  const rejected = results.filter((result) => result.status === "rejected");
+  if (fulfilled !== 1 || rejected.length !== 1) {
+    fail(`Same-draft concurrent finalization did not produce one success and one failure: ${JSON.stringify(results)}`);
+  }
+  const failure = rejected[0].status === "rejected" ? String(rejected[0].reason) : "";
+  if (!failure.includes("outgoing_draft_required")) {
+    fail(`Same-draft concurrent finalization failed with an unexpected error:\n${failure}`);
+  }
+  console.log("Concurrent finalization of the same draft allowed only one success");
+}
+
+function dropTestDatabase() {
+  dockerPsql(SOURCE_DB, `select pg_terminate_backend(pid) from pg_stat_activity where datname = '${TEST_DB}' and pid <> pg_backend_pid();`);
+  dockerPsql(SOURCE_DB, `drop database if exists ${TEST_DB};`);
+}
+
+try {
+  assertLocalOnly();
+  recreateTestDatabase();
+  copySupabaseSchemas();
+  applyMigrations();
+  runSqlTests();
+  await runConcurrencyTests();
+  console.log("Disposable lifecycle tests completed");
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+} finally {
+  try {
+    dropTestDatabase();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  }
+}

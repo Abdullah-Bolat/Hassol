@@ -74,6 +74,12 @@ describe("cancelOutgoingDraftWithClient", () => {
       const supabase = fakeCancelClient({ row: { ...draftRow, document_status: status } });
       const result = await cancelOutgoingDraftWithClient(supabase as never, companyId, invoiceId);
       assert.equal(result.ok, false);
+      if (!result.ok) {
+        assert.equal(
+          result.formError,
+          "Deze factuur kan niet worden geannuleerd. Alleen conceptfacturen kunnen worden geannuleerd.",
+        );
+      }
       assert.equal(supabase.rpcCalls.length, 0);
       assert.equal(supabase.updates.length, 0);
     }
@@ -87,19 +93,25 @@ describe("cancelOutgoingDraftWithClient", () => {
 
     assert.equal(incomingResult.ok, false);
     assert.equal(missingResult.ok, false);
-    if (!incomingResult.ok) assert.equal(incomingResult.formError, "Alleen een uitgaande factuur kan worden geannuleerd.");
-    if (!missingResult.ok) assert.equal(missingResult.formError, "Deze factuur is niet gevonden.");
+    if (!incomingResult.ok) {
+      assert.equal(incomingResult.formError, "Alleen uitgaande facturen kunnen via deze actie worden geannuleerd.");
+    }
+    if (!missingResult.ok) {
+      assert.equal(missingResult.formError, "Deze factuur werd niet gevonden of je hebt geen toegang.");
+    }
     assert.equal(incoming.rpcCalls.length, 0);
     assert.equal(missing.rpcCalls.length, 0);
   });
 
   it("maps known database errors to Dutch and never updates document_status directly", async () => {
     const cases = [
-      ["invoice_not_found", "Deze factuur is niet gevonden."],
-      ["invoice_cancel_not_allowed", "Deze factuur kan niet worden geannuleerd."],
-      ["invoice_sent_cannot_cancel", "Een verzonden factuur kan niet worden geannuleerd."],
-      ["outgoing_invoice_required", "Alleen een uitgaande factuur kan worden geannuleerd."],
+      ["invoice_not_found", "Deze factuur werd niet gevonden of je hebt geen toegang."],
+      ["invoice_cancel_not_allowed", "Deze factuur kan niet worden geannuleerd. Alleen conceptfacturen kunnen worden geannuleerd."],
+      ["invoice_not_outgoing", "Alleen uitgaande facturen kunnen via deze actie worden geannuleerd."],
+      ["invoice_sent_cannot_cancel", "Deze factuur kan niet worden geannuleerd. Alleen conceptfacturen kunnen worden geannuleerd."],
+      ["outgoing_invoice_required", "Alleen uitgaande facturen kunnen via deze actie worden geannuleerd."],
       ["authentication_required", "Je bent niet aangemeld."],
+      ["permission denied for function cancel_outgoing_invoice", "Je hebt geen toegang om deze factuur te annuleren."],
     ] as const;
 
     for (const [code, message] of cases) {
@@ -118,6 +130,31 @@ describe("cancelOutgoingDraftWithClient", () => {
     assert.doesNotMatch(actions, /document_status/);
     assert.doesNotMatch(actions, /service_role/);
     assert.doesNotMatch(helper, /service_role/);
+  });
+
+  it("logs unexpected database errors safely and hides internal details", async () => {
+    const logs: unknown[][] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => {
+      logs.push(args);
+    };
+
+    try {
+      const supabase = fakeCancelClient({
+        row: draftRow,
+        rpcError: { message: 'relation "invoices" does not exist' },
+      });
+      const result = await cancelOutgoingDraftWithClient(supabase as never, companyId, invoiceId);
+      assert.equal(result.ok, false);
+      if (!result.ok) {
+        assert.equal(result.formError, "Het concept kon niet worden geannuleerd.");
+        assert.doesNotMatch(result.formError, /relation|invoices|does not exist/i);
+      }
+      assert.equal(logs.length, 1);
+      assert.deepEqual(logs[0], ["outgoing_invoice_cancel_failed", { kind: "rpc", code: "unexpected" }]);
+    } finally {
+      console.error = originalError;
+    }
   });
 });
 
@@ -189,6 +226,24 @@ describe("cancelled drafts", () => {
     assert.notEqual(displayed.numberLabel, "Concept");
     assert.equal(displayed.canEdit, false);
     assert.equal(displayed.canCancel, false);
+
+    for (const status of ["finalized", "sent"] as const) {
+      const locked = displayOutgoingInvoice({
+        id: invoiceId,
+        invoice_number: "F2026-0001",
+        issue_date: "2026-12-10",
+        due_date: "2026-12-24",
+        document_status: status,
+        customers: { name: "Kantoor Noord BV" },
+        invoice_lines: [{ position: 1, description: "Regel", quantity: 1, unit_price: 100, vat_rate: 21 }],
+      });
+      assert.equal(locked.canCancel, false);
+      assert.equal(locked.canEdit, false);
+    }
+
+    const page = readFileSync(new URL("../../app/(workspace)/outgoing/page.tsx", import.meta.url), "utf8");
+    assert.match(page, /invoice\.canCancel/);
+    assert.match(page, /CancelDraftButton/);
     assert.equal(displayed.statusLabel, "Geannuleerd");
     assert.equal(displayed.statusTone, "danger");
     assert.equal(displayed.totalCents, 12100);
@@ -197,11 +252,29 @@ describe("cancelled drafts", () => {
 
 describe("cancel error messages", () => {
   it("maps the required database identifiers to Dutch", () => {
-    assert.equal(mapOutgoingCancelError("invoice_not_found"), "Deze factuur is niet gevonden.");
-    assert.equal(mapOutgoingCancelError("invoice_cancel_not_allowed"), "Deze factuur kan niet worden geannuleerd.");
-    assert.equal(mapOutgoingCancelError("invoice_sent_cannot_cancel"), "Een verzonden factuur kan niet worden geannuleerd.");
-    assert.equal(mapOutgoingCancelError("outgoing_invoice_required"), "Alleen een uitgaande factuur kan worden geannuleerd.");
+    assert.equal(mapOutgoingCancelError("invoice_not_found"), "Deze factuur werd niet gevonden of je hebt geen toegang.");
+    assert.equal(
+      mapOutgoingCancelError("invoice_cancel_not_allowed"),
+      "Deze factuur kan niet worden geannuleerd. Alleen conceptfacturen kunnen worden geannuleerd.",
+    );
+    assert.equal(
+      mapOutgoingCancelError("invoice_not_outgoing"),
+      "Alleen uitgaande facturen kunnen via deze actie worden geannuleerd.",
+    );
+    assert.equal(
+      mapOutgoingCancelError("invoice_sent_cannot_cancel"),
+      "Deze factuur kan niet worden geannuleerd. Alleen conceptfacturen kunnen worden geannuleerd.",
+    );
+    assert.equal(
+      mapOutgoingCancelError("outgoing_invoice_required"),
+      "Alleen uitgaande facturen kunnen via deze actie worden geannuleerd.",
+    );
     assert.equal(mapOutgoingCancelError("authentication_required"), "Je bent niet aangemeld.");
+    assert.equal(
+      mapOutgoingCancelError("permission denied for function cancel_outgoing_invoice"),
+      "Je hebt geen toegang om deze factuur te annuleren.",
+    );
     assert.equal(mapOutgoingCancelError("connection failed"), "Het concept kon niet worden geannuleerd.");
+    assert.doesNotMatch(mapOutgoingCancelError('duplicate key value violates unique constraint'), /duplicate|constraint/i);
   });
 });

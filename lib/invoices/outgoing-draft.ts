@@ -117,13 +117,30 @@ export function mapOutgoingDraftUpdateError(message: string | undefined): string
 
 export function mapOutgoingCancelError(message: string | undefined): string {
   const text = message ?? "";
-  if (text.includes("invoice_not_found")) return "Deze factuur is niet gevonden.";
-  if (text.includes("invoice_cancel_not_allowed")) return "Deze factuur kan niet worden geannuleerd.";
-  if (text.includes("invoice_sent_cannot_cancel")) return "Een verzonden factuur kan niet worden geannuleerd.";
-  if (text.includes("outgoing_invoice_required")) return "Alleen een uitgaande factuur kan worden geannuleerd.";
+  if (text.includes("invoice_not_found")) {
+    return "Deze factuur werd niet gevonden of je hebt geen toegang.";
+  }
+  if (text.includes("invoice_cancel_not_allowed") || text.includes("invoice_sent_cannot_cancel")) {
+    return "Deze factuur kan niet worden geannuleerd. Alleen conceptfacturen kunnen worden geannuleerd.";
+  }
+  if (text.includes("invoice_not_outgoing") || text.includes("outgoing_invoice_required")) {
+    return "Alleen uitgaande facturen kunnen via deze actie worden geannuleerd.";
+  }
   if (text.includes("authentication_required")) return "Je bent niet aangemeld.";
-  if (text.includes("permission denied")) return "Je hebt geen toegang om een concept te annuleren.";
+  if (text.includes("permission denied")) return "Je hebt geen toegang om deze factuur te annuleren.";
   return "Het concept kon niet worden geannuleerd.";
+}
+
+export function outgoingCancelErrorCode(message: string | undefined): string {
+  const text = message ?? "";
+  if (text.includes("invoice_not_found")) return "invoice_not_found";
+  if (text.includes("invoice_cancel_not_allowed")) return "invoice_cancel_not_allowed";
+  if (text.includes("invoice_sent_cannot_cancel")) return "invoice_sent_cannot_cancel";
+  if (text.includes("invoice_not_outgoing")) return "invoice_not_outgoing";
+  if (text.includes("outgoing_invoice_required")) return "outgoing_invoice_required";
+  if (text.includes("authentication_required")) return "authentication_required";
+  if (text.includes("permission denied")) return "permission_denied";
+  return "unexpected";
 }
 
 export function outgoingNumberLabel(invoiceNumber: string | null, documentStatus: string): string {
