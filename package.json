@@ -8,10 +8,14 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test lib/invoicing/calculate-invoice.test.ts lib/auth/validation.test.ts lib/auth/routes.test.ts lib/company/onboarding.test.ts lib/company/settings.test.ts lib/company/membership.test.ts lib/customers/customers.test.ts lib/invoices/outgoing-draft.test.ts lib/invoices/outgoing-draft-edit.test.ts lib/invoices/outgoing-cancel.test.ts lib/invoices/outgoing-list.test.ts",
+    "test": "tsx --test lib/invoicing/calculate-invoice.test.ts lib/auth/validation.test.ts lib/auth/routes.test.ts lib/company/onboarding.test.ts lib/company/settings.test.ts lib/company/membership.test.ts lib/customers/customers.test.ts lib/invoices/outgoing-draft.test.ts lib/invoices/outgoing-draft-edit.test.ts lib/invoices/outgoing-cancel.test.ts lib/invoices/outgoing-list.test.ts lib/supabase/env.test.ts",
+    "env:check": "node scripts/check-env.mjs",
     "supabase:start": "npx supabase start",
     "supabase:stop": "npx supabase stop",
-    "supabase:status": "node scripts/supabase-status.mjs"
+    "supabase:status": "node scripts/supabase-status.mjs",
+    "supabase:migrations": "npx supabase migration list",
+    "supabase:staging:status": "npx supabase migration list --remote=depbrdzbrrbciulfeyyh",
+    "supabase:staging:dry-run": "npx supabase db push --dry-run --remote=depbrdzbrrbciulfeyyh"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",

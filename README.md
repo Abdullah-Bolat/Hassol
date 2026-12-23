@@ -11,10 +11,35 @@ Nederlandstalige responsive facturatie-webapp voor Belgische zelfstandigen en kl
 
 ## 2. Omgevingen
 - **Development:** lokale Supabase via Docker. Gebruik alleen deze omgeving voor dagelijkse ontwikkeling.
-- **Staging:** bestaand hosted Supabase-project. Niet wijzigen vanuit lokale development.
-- **Production:** wordt later aangemaakt.
+- **Staging:** hosted project `depbrdzbrrbciulfeyyh`. Niet gebruiken als lokale database.
+- **Production:** bestaat nog niet. Maak nu geen Production-project aan.
 
-Koppel lokale development nooit aan de hosted Staging-database. Voer geen SQL, `db push`, `migration repair` of database-reset uit tegen Staging of Production.
+Koppel lokale development nooit aan Staging. Zet in `.env.local` alleen de lokale URL. `npm run env:check` controleert dat zonder sleutels te tonen.
+
+## 2.1 Werkwijze
+**Normale development**
+1. Start Docker Desktop.
+2. `npm run supabase:start`
+3. `npm run supabase:status`
+4. `npm run env:check`
+5. `npm run dev`
+
+**Nieuwe migratie**
+1. Maak het bestand lokaal met `npx supabase migration new <naam>`.
+2. Review de SQL.
+3. Pas ze lokaal toe met `npx supabase migration up`. Wijzig `0001` tot en met `0011` niet.
+4. Draai `npm test`, `npm run typecheck` en de relevante lokale controles.
+
+**Staging**
+1. Review de migratie.
+2. Bevestig project ref `depbrdzbrrbciulfeyyh`.
+3. `npm run supabase:staging:status`
+4. `npm run supabase:staging:dry-run`
+5. Voer een echte Staging-deploy alleen uit na expliciete menselijke goedkeuring.
+6. Gebruik geen `--yes` in scripts en koppel de lokale checkout niet aan Staging.
+
+**Production**
+Production blijft gescheiden van Staging. Deze sprint maakt geen Production-project aan.
 
 ## 3. Installeren
 ```bash
@@ -43,7 +68,7 @@ npm run supabase:stop
 ```
 
 ## 5. Applicatie starten
-Zet in `.env.local` alleen de lokale Supabase-URL en de lokale anon/publishable key. Gebruik nooit een `service_role` key in de browser of in `NEXT_PUBLIC_` variabelen.
+Zet in `.env.local` alleen de lokale Supabase-URL en de lokale anon/publishable key. Gebruik nooit een `service_role` key in de browser of in `NEXT_PUBLIC_` variabelen. `npm run env:check` weigert een hosted URL.
 
 ```bash
 npm run dev

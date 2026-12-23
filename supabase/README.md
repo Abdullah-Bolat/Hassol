@@ -14,4 +14,11 @@ Storage:
 - Maak logo's of documenten niet publiek.
 - Gebruik nooit een `service_role` key in browsercode.
 
-Hosted Staging blijft ongewijzigd. Gebruik geen `supabase db push`, `supabase migration repair` of database-reset tegen hosted omgevingen.
+Hosted Staging is project `depbrdzbrrbciulfeyyh`. Migraties `0001` tot en met `0011` staan daar geregistreerd.
+
+Lokale development blijft ontkoppeld. Gebruik deze controles:
+- `npm run supabase:migrations` voor de lokale geschiedenis
+- `npm run supabase:staging:status` voor de hosted geschiedenis
+- `npm run supabase:staging:dry-run` om te zien of Staging nog migraties mist
+
+Een echte `db push` naar Staging vereist eerst review, dry-run en expliciete menselijke goedkeuring. Voer geen `migration repair` of database-reset uit tegen Staging. Production bestaat nog niet.
