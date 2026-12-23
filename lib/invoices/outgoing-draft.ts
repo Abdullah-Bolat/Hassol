@@ -27,15 +27,21 @@ export type OutgoingInvoiceRow = {
   invoice_lines: StoredInvoiceLine[] | null;
 };
 
+export type OutgoingStatusTone = "neutral" | "success" | "danger";
+
 export type DisplayInvoice = {
   id: string;
+  invoiceNumber: string | null;
   numberLabel: string;
   customerName: string;
   issueDate: string;
   dueDate: string | null;
+  documentStatus: string;
   statusLabel: string;
+  statusTone: OutgoingStatusTone;
   totalCents: number | null;
   canEdit: boolean;
+  canCancel: boolean;
 };
 
 const statusLabels: Record<string, string> = {
@@ -43,6 +49,13 @@ const statusLabels: Record<string, string> = {
   finalized: "Gefinaliseerd",
   sent: "Verzonden",
   cancelled: "Geannuleerd",
+};
+
+const statusTones: Record<string, OutgoingStatusTone> = {
+  draft: "neutral",
+  finalized: "success",
+  sent: "success",
+  cancelled: "danger",
 };
 
 export function outgoingDraftPayload(draft: InvoiceDraft): {
@@ -100,6 +113,25 @@ export function mapOutgoingDraftUpdateError(message: string | undefined): string
   if (text.includes("draft_input_incomplete")) return "Vul de klant en beide datums in.";
   if (text.includes("permission denied")) return "Je hebt geen toegang om een concept te wijzigen.";
   return "Het concept kon niet worden bijgewerkt.";
+}
+
+export function mapOutgoingCancelError(message: string | undefined): string {
+  const text = message ?? "";
+  if (text.includes("invoice_not_found")) return "Deze factuur is niet gevonden.";
+  if (text.includes("invoice_cancel_not_allowed")) return "Deze factuur kan niet worden geannuleerd.";
+  if (text.includes("invoice_sent_cannot_cancel")) return "Een verzonden factuur kan niet worden geannuleerd.";
+  if (text.includes("outgoing_invoice_required")) return "Alleen een uitgaande factuur kan worden geannuleerd.";
+  if (text.includes("authentication_required")) return "Je bent niet aangemeld.";
+  if (text.includes("permission denied")) return "Je hebt geen toegang om een concept te annuleren.";
+  return "Het concept kon niet worden geannuleerd.";
+}
+
+export function outgoingNumberLabel(invoiceNumber: string | null, documentStatus: string): string {
+  const number = invoiceNumber?.trim() ?? "";
+  if (number) return number;
+  if (documentStatus === "cancelled") return "Geannuleerd concept";
+  if (documentStatus === "draft") return "Concept";
+  return "—";
 }
 
 export function outgoingDraftUpdatePayload(
@@ -160,14 +192,21 @@ export function displayOutgoingInvoice(row: OutgoingInvoiceRow): DisplayInvoice 
     }
   }
 
+  const invoiceNumber = row.invoice_number?.trim() ? row.invoice_number.trim() : null;
+  const isDraft = row.document_status === "draft";
+
   return {
     id: row.id,
-    numberLabel: row.invoice_number?.trim() ? row.invoice_number : "Concept",
+    invoiceNumber,
+    numberLabel: outgoingNumberLabel(invoiceNumber, row.document_status),
     customerName: customerName(row.customers),
     issueDate: row.issue_date,
     dueDate: row.due_date,
+    documentStatus: row.document_status,
     statusLabel: statusLabels[row.document_status] ?? row.document_status,
+    statusTone: statusTones[row.document_status] ?? "neutral",
     totalCents,
-    canEdit: row.document_status === "draft",
+    canEdit: isDraft,
+    canCancel: isDraft,
   };
 }
