@@ -117,6 +117,7 @@ function applyMigrations() {
     "0010_create_outgoing_invoice_draft.sql",
     "0011_update_outgoing_invoice_draft.sql",
     "0012_cancel_outgoing_draft_only.sql",
+    "0013_finalize_outgoing_invoice_concurrency.sql",
   ];
   if (files.join(",") !== expected.join(",")) {
     fail(`Unexpected migration set: ${files.join(", ")}`);
@@ -152,13 +153,23 @@ function runSqlTests() {
   console.log("Lifecycle SQL tests passed");
 }
 
-function authSql(invoiceId) {
+function readUpdatedAt(invoiceId) {
+  const output = dockerPsql(
+    TEST_DB,
+    `select updated_at from public.invoices where id = '${invoiceId}';`,
+  );
+  const match = output.match(/\d{4}-\d{2}-\d{2}[^\n]+/);
+  if (!match) fail(`Could not read updated_at for ${invoiceId}:\n${output}`);
+  return match[0].trim();
+}
+
+function authSql(invoiceId, updatedAt) {
   return `
 begin;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', true);
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
 set local role authenticated;
-select public.finalize_outgoing_invoice('${invoiceId}');
+select public.finalize_outgoing_invoice('${invoiceId}', '${updatedAt}');
 commit;
 `;
 }
@@ -219,8 +230,8 @@ async function runConcurrencyTests() {
   }
 
   const [first, second] = await Promise.all([
-    dockerPsqlAsync(TEST_DB, authSql(draftIds[0])),
-    dockerPsqlAsync(TEST_DB, authSql(draftIds[1])),
+    dockerPsqlAsync(TEST_DB, authSql(draftIds[0], readUpdatedAt(draftIds[0]))),
+    dockerPsqlAsync(TEST_DB, authSql(draftIds[1], readUpdatedAt(draftIds[1]))),
   ]);
 
   const numbers = dockerPsql(
@@ -258,8 +269,8 @@ async function runConcurrencyTests() {
   if (!sameId) fail(`Could not create same-draft concurrency fixture:\n${sameDraft}`);
 
   const results = await Promise.allSettled([
-    dockerPsqlAsync(TEST_DB, authSql(sameId)),
-    dockerPsqlAsync(TEST_DB, authSql(sameId)),
+    dockerPsqlAsync(TEST_DB, authSql(sameId, readUpdatedAt(sameId))),
+    dockerPsqlAsync(TEST_DB, authSql(sameId, readUpdatedAt(sameId))),
   ]);
   const fulfilled = results.filter((result) => result.status === "fulfilled").length;
   const rejected = results.filter((result) => result.status === "rejected");
@@ -267,7 +278,7 @@ async function runConcurrencyTests() {
     fail(`Same-draft concurrent finalization did not produce one success and one failure: ${JSON.stringify(results)}`);
   }
   const failure = rejected[0].status === "rejected" ? String(rejected[0].reason) : "";
-  if (!failure.includes("outgoing_draft_required")) {
+  if (!failure.includes("outgoing_draft_required") && !failure.includes("stale_invoice_review")) {
     fail(`Same-draft concurrent finalization failed with an unexpected error:\n${failure}`);
   }
   console.log("Concurrent finalization of the same draft allowed only one success");

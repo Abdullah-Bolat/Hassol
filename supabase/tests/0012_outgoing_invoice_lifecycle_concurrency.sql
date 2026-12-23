@@ -1,5 +1,6 @@
 -- Concurrent finalization fixtures and assertions.
 -- Run only on the disposable local database after 0012_outgoing_invoice_lifecycle.sql.
+-- Finalization now requires the reviewed updated_at timestamp from migration 0013.
 -- Do not run against hosted Staging or Production.
 
 -- Session setup is performed by the runner:

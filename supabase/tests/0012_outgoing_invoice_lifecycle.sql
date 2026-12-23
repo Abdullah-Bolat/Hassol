@@ -1,6 +1,6 @@
 -- Disposable-database tests for the outgoing invoice lifecycle.
 -- Not a migration. Do not run this against hosted Staging or Production.
--- Requires migrations 0001 through 0012.
+-- Requires migrations 0001 through 0013.
 -- auth.uid() reads request.jwt.claim.sub / request.jwt.claims.
 -- The script inserts fixture rows and rolls them back.
 -- Concurrent finalization is executed separately after this rollback.
@@ -120,6 +120,18 @@ begin
 end;
 $$;
 
+create or replace function pg_temp.finalize_draft(p_id uuid)
+returns text
+language plpgsql
+as $$
+declare
+  v_updated timestamptz;
+begin
+  select updated_at into v_updated from public.invoices where id = p_id;
+  return public.finalize_outgoing_invoice(p_id, v_updated);
+end;
+$$;
+
 select pg_temp.set_auth('00000000-0000-0000-0000-0000000000a1');
 set local role authenticated;
 
@@ -203,7 +215,7 @@ begin
     )
   );
 
-  v_number := public.finalize_outgoing_invoice(v_id);
+  v_number := pg_temp.finalize_draft(v_id);
   if v_number is distinct from 'F2026-0001' then
     raise exception 'invoice_number_invalid:%', v_number;
   end if;
@@ -245,7 +257,7 @@ $$;
 do $$
 begin
   perform pg_temp.expect_error(
-    format('select public.finalize_outgoing_invoice(%L)', current_setting('test.finalized_id')),
+    format('select pg_temp.finalize_draft(%L)', current_setting('test.finalized_id')),
     'outgoing_draft_required'
   );
 end;
@@ -471,7 +483,7 @@ select pg_temp.set_auth('00000000-0000-0000-0000-0000000000a1');
 do $$
 begin
   perform pg_temp.expect_error(
-    format('select public.finalize_outgoing_invoice(%L)', current_setting('test.archived_draft_id')),
+    format('select pg_temp.finalize_draft(%L)', current_setting('test.archived_draft_id')),
     'archived_customer'
   );
 end;
@@ -488,7 +500,7 @@ begin
     jsonb_build_array(jsonb_build_object('description', 'Koper', 'quantity', 1, 'unitPrice', 10, 'vatRate', 21, 'position', 1))
   );
   perform pg_temp.expect_error(
-    format('select public.finalize_outgoing_invoice(%L)', v_id),
+    format('select pg_temp.finalize_draft(%L)', v_id),
     'invoice_buyer_incomplete'
   );
 end;
@@ -525,7 +537,7 @@ select pg_temp.set_auth('00000000-0000-0000-0000-0000000000a1');
 do $$
 begin
   perform pg_temp.expect_error(
-    'select public.finalize_outgoing_invoice(''70000000-0000-0000-0000-0000000000d1'')',
+    'select pg_temp.finalize_draft(''70000000-0000-0000-0000-0000000000d1'')',
     'due_date_invalid'
   );
 end;
@@ -565,7 +577,7 @@ begin
   );
 
   perform pg_temp.expect_error(
-    format('select public.finalize_outgoing_invoice(%L)', v_id),
+    format('select pg_temp.finalize_draft(%L)', v_id),
     'invoice_seller_incomplete'
   );
 
@@ -603,7 +615,7 @@ begin
     'authentication_required'
   );
   perform pg_temp.expect_error(
-    'select public.finalize_outgoing_invoice(''70000000-0000-0000-0000-0000000000d1'')',
+    'select public.finalize_outgoing_invoice(''70000000-0000-0000-0000-0000000000d1'', pg_catalog.now())',
     'authentication_required'
   );
   perform pg_temp.expect_error(
@@ -628,7 +640,7 @@ begin
     'invoice_not_found'
   );
   perform pg_temp.expect_error(
-    format('select public.finalize_outgoing_invoice(%L)', current_setting('test.archived_draft_id')),
+    format('select public.finalize_outgoing_invoice(%L, pg_catalog.now())', current_setting('test.archived_draft_id')),
     'invoice_not_found'
   );
   perform pg_temp.expect_error(
