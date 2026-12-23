@@ -3,5 +3,12 @@ node_modules
 out
 .env
 .env.local
+.env.*.local
+.env.keys
 .DS_Store
 *.log
+supabase/.temp
+supabase/.branches
+supabase/.env.keys
+supabase/.env.local
+supabase/.env.*.local

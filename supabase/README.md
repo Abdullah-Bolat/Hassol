@@ -1,13 +1,17 @@
 # Supabase setup
 
-1. Create a Supabase project.
-2. Open SQL Editor.
-3. Run `migrations/0001_initial_schema.sql`.
-4. Enable Email authentication in Authentication > Providers.
-5. For initial local development, create a user through Supabase Auth when the login flow is added.
-6. Create a company using the `create_company_for_current_user` RPC after authentication.
+Lokale development gebruikt de Supabase CLI en Docker. Voer migraties niet handmatig uit via de hosted SQL Editor.
+
+1. Start Docker Desktop.
+2. Voer `npm run supabase:start` uit vanuit de projectroot.
+3. Zet de lokale API URL en anon/publishable key in `.env.local`. Gebruik `npm run supabase:status` alleen voor servicestatus en lokale URL's.
+4. Start de Next.js-app met `npm run dev`.
+
+De bestaande migraties `0001` tot en met `0011` worden lokaal toegepast bij `supabase start`. Wijzig die bestanden niet.
 
 Storage:
-- Create a private bucket named `invoice-documents`.
-- Do not make invoice documents public.
-- Add storage object policies in a separate reviewed migration before connecting uploads.
+- Migratie `0007` maakt de private bucket `company-logos` aan.
+- Maak logo's of documenten niet publiek.
+- Gebruik nooit een `service_role` key in browsercode.
+
+Hosted Staging blijft ongewijzigd. Gebruik geen `supabase db push`, `supabase migration repair` of database-reset tegen hosted omgevingen.
