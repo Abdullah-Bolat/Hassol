@@ -45,7 +45,7 @@ export default async function OutgoingPage({
           <b>{invoices ? formatEurFromCents(summary.activeTotalCents) : "—"}</b>
         </div>
       </div>
-      <p className="muted outgoing-summary-note">Het actieve totaal telt alleen zichtbare, niet-geannuleerde facturen. Bedragen komen uit de factuurregels.</p>
+      <p className="muted outgoing-summary-note">Het actieve totaal telt alleen zichtbare, niet-geannuleerde facturen. Conceptbedragen komen uit de factuurregels. Gefinaliseerde en verzonden bedragen komen uit de opgeslagen factuur.</p>
       <section className="panel">
         <div className="panel-heading">
           <div>
@@ -125,11 +125,21 @@ export default async function OutgoingPage({
                       </span>
                     </td>
                     <td>
-                      {invoice.canEdit || invoice.canCancel ? (
+                      {invoice.canEdit || invoice.canReview || invoice.canCancel || invoice.canView ? (
                         <div className="invoice-actions">
                           {invoice.canEdit && (
                             <Link href={`/invoices/${invoice.id}/edit`} className="text-link">
                               Bewerken
+                            </Link>
+                          )}
+                          {invoice.canReview && (
+                            <Link href={`/invoices/${invoice.id}/review`} className="text-link">
+                              Controleren
+                            </Link>
+                          )}
+                          {invoice.canView && (
+                            <Link href={`/invoices/${invoice.id}`} className="text-link">
+                              Bekijken
                             </Link>
                           )}
                           {invoice.canCancel && (

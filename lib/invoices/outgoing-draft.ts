@@ -23,6 +23,8 @@ export type OutgoingInvoiceRow = {
   issue_date: string;
   due_date: string | null;
   document_status: string;
+  total?: number | string | null;
+  buyer_snapshot?: unknown;
   customers: { name: string } | { name: string }[] | null;
   invoice_lines: StoredInvoiceLine[] | null;
 };
@@ -42,6 +44,8 @@ export type DisplayInvoice = {
   totalCents: number | null;
   canEdit: boolean;
   canCancel: boolean;
+  canReview: boolean;
+  canView: boolean;
 };
 
 const statusLabels: Record<string, string> = {
@@ -131,6 +135,54 @@ export function mapOutgoingCancelError(message: string | undefined): string {
   return "Het concept kon niet worden geannuleerd.";
 }
 
+export function mapOutgoingFinalizeError(message: string | undefined): string {
+  const text = message ?? "";
+  if (text.includes("stale_invoice_review")) {
+    return "Dit concept is elders gewijzigd. Herlaad de pagina en controleer de factuur opnieuw.";
+  }
+  if (text.includes("stale_master_data_review")) {
+    return "De klant- of bedrijfsgegevens zijn gewijzigd sinds je controle. Herlaad de factuur en controleer alles opnieuw.";
+  }
+  if (text.includes("outgoing_draft_required") || text.includes("outgoing_invoice_required")) {
+    return "Alleen een uitgaand concept kan worden gefinaliseerd.";
+  }
+  if (text.includes("invoice_not_found")) {
+    return "Deze factuur werd niet gevonden of je hebt geen toegang.";
+  }
+  if (text.includes("archived_customer")) return "Deze klant is gearchiveerd.";
+  if (text.includes("invoice_buyer_incomplete") || text.includes("customer_required") || text.includes("customer_not_found")) {
+    return "Vul de klantgegevens volledig in voordat je finaliseert.";
+  }
+  if (text.includes("invoice_seller_incomplete")) {
+    return "Vul de ondernemingsgegevens volledig in voordat je finaliseert.";
+  }
+  if (text.includes("due_date_invalid")) return "Vervaldatum mag niet vóór de factuurdatum liggen.";
+  if (text.includes("invoice_lines_required") || text.includes("invoice_line_invalid")) {
+    return "Controleer de factuurregels.";
+  }
+  if (text.includes("authentication_required")) return "Je bent niet aangemeld.";
+  if (text.includes("permission denied")) return "Je hebt geen toegang om deze factuur te finaliseren.";
+  return "De factuur kon niet worden gefinaliseerd.";
+}
+
+export function outgoingFinalizeErrorCode(message: string | undefined): string {
+  const text = message ?? "";
+  if (text.includes("stale_invoice_review")) return "stale_invoice_review";
+  if (text.includes("stale_master_data_review")) return "stale_master_data_review";
+  if (text.includes("outgoing_draft_required")) return "outgoing_draft_required";
+  if (text.includes("outgoing_invoice_required")) return "outgoing_invoice_required";
+  if (text.includes("invoice_not_found")) return "invoice_not_found";
+  if (text.includes("archived_customer")) return "archived_customer";
+  if (text.includes("invoice_buyer_incomplete")) return "invoice_buyer_incomplete";
+  if (text.includes("invoice_seller_incomplete")) return "invoice_seller_incomplete";
+  if (text.includes("due_date_invalid")) return "due_date_invalid";
+  if (text.includes("invoice_lines_required")) return "invoice_lines_required";
+  if (text.includes("invoice_line_invalid")) return "invoice_line_invalid";
+  if (text.includes("authentication_required")) return "authentication_required";
+  if (text.includes("permission denied")) return "permission_denied";
+  return "unexpected";
+}
+
 export function outgoingCancelErrorCode(message: string | undefined): string {
   const text = message ?? "";
   if (text.includes("invoice_not_found")) return "invoice_not_found";
@@ -187,6 +239,33 @@ function customerName(relation: OutgoingInvoiceRow["customers"]): string {
   return name ? name : "Onbekende klant";
 }
 
+function snapshotCustomerName(snapshot: unknown): string | null {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return null;
+  const name = "name" in snapshot && typeof snapshot.name === "string" ? snapshot.name.trim() : "";
+  return name ? name : null;
+}
+
+/** Convert a persisted euro amount to integer cents without recalculating VAT. */
+export function persistedEuroToCents(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const raw = typeof value === "number" && Number.isFinite(value) ? value.toFixed(2) : typeof value === "string" ? value.trim() : "";
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
+  if (!match) return null;
+  const euros = Number(match[1]);
+  const fraction = (match[2] ?? "").padEnd(2, "0");
+  if (!Number.isSafeInteger(euros)) return null;
+  return euros * 100 + Number(fraction);
+}
+
+export function displayOptionalText(value: string | null | undefined): string {
+  const text = value?.trim() ?? "";
+  return text ? text : "—";
+}
+
+export function usesHistoricalInvoiceData(documentStatus: string): boolean {
+  return documentStatus === "finalized" || documentStatus === "sent";
+}
+
 function isBelgianVatRate(rate: number): rate is BelgianVatRate {
   return (BELGIAN_VAT_RATES as readonly number[]).includes(rate);
 }
@@ -201,7 +280,10 @@ export function displayOutgoingInvoice(row: OutgoingInvoiceRow): DisplayInvoice 
   }));
   const calculable = amounts.length > 0 && amounts.every((line) => isBelgianVatRate(line.vatRate) && Number.isFinite(line.quantity) && Number.isFinite(line.unitPrice));
   let totalCents: number | null = null;
-  if (calculable) {
+  const persistedTotal = usesHistoricalInvoiceData(row.document_status) ? persistedEuroToCents(row.total) : null;
+  if (persistedTotal !== null) {
+    totalCents = persistedTotal;
+  } else if (calculable) {
     try {
       totalCents = calculateInvoiceTotals(amounts.map((line) => ({ ...line, vatRate: line.vatRate as BelgianVatRate }))).totalCents;
     } catch {
@@ -211,12 +293,13 @@ export function displayOutgoingInvoice(row: OutgoingInvoiceRow): DisplayInvoice 
 
   const invoiceNumber = row.invoice_number?.trim() ? row.invoice_number.trim() : null;
   const isDraft = row.document_status === "draft";
+  const historicalName = usesHistoricalInvoiceData(row.document_status) ? snapshotCustomerName(row.buyer_snapshot) : null;
 
   return {
     id: row.id,
     invoiceNumber,
     numberLabel: outgoingNumberLabel(invoiceNumber, row.document_status),
-    customerName: customerName(row.customers),
+    customerName: historicalName ?? customerName(row.customers),
     issueDate: row.issue_date,
     dueDate: row.due_date,
     documentStatus: row.document_status,
@@ -225,5 +308,7 @@ export function displayOutgoingInvoice(row: OutgoingInvoiceRow): DisplayInvoice 
     totalCents,
     canEdit: isDraft,
     canCancel: isDraft,
+    canReview: isDraft,
+    canView: !isDraft,
   };
 }
